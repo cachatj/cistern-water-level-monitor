@@ -4,8 +4,6 @@
 
 #pragma once
 
-#include <ArduinoJson/Polyfills/type_traits.hpp>
-
 ARDUINOJSON_BEGIN_PRIVATE_NAMESPACE
 
 template <typename TIterator>
@@ -31,8 +29,13 @@ class IteratorReader {
   }
 };
 
+template <typename T>
+struct void_ {
+  typedef void type;
+};
+
 template <typename TSource>
-struct Reader<TSource, void_t<typename TSource::const_iterator>>
+struct Reader<TSource, typename void_<typename TSource::const_iterator>::type>
     : IteratorReader<typename TSource::const_iterator> {
   explicit Reader(const TSource& source)
       : IteratorReader<typename TSource::const_iterator>(source.begin(),

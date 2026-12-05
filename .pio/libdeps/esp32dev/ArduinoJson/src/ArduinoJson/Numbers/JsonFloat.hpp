@@ -10,9 +10,9 @@
 ARDUINOJSON_BEGIN_PUBLIC_NAMESPACE
 
 #if ARDUINOJSON_USE_DOUBLE
-using JsonFloat = double;
+typedef double JsonFloat;
 #else
-using JsonFloat = float;
+typedef float JsonFloat;
 #endif
 
 ARDUINOJSON_END_PUBLIC_NAMESPACE

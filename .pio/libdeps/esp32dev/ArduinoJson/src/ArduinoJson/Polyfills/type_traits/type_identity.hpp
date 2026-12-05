@@ -10,7 +10,7 @@ ARDUINOJSON_BEGIN_PRIVATE_NAMESPACE
 
 template <typename T>
 struct type_identity {
-  using type = T;
+  typedef T type;
 };
 
 ARDUINOJSON_END_PRIVATE_NAMESPACE
