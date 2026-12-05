@@ -14,8 +14,8 @@ const int RAIN_PIN  = 27;  // D27, 10k pull-up to 3V3
 const int BATT_PIN  = 34;  // D34, 100k / 100k divider (input-only pin)
 const int SOLAR_PIN = 35;  // D35, 100k / 100k divider from TP4056 IN+ (input-only pin)
 
-// D35 gets wired in Phase 03. Until then it floats and reads garbage, so leave this false.
-const bool SOLAR_SENSE_WIRED = false;
+// D35 gets wired in Phase 03.
+const bool SOLAR_SENSE_WIRED = true;
 
 const float MM_PER_TIP      = 0.3f;     // MISOL spec; calibrate with a measured pour
 const float SOUND_CM_PER_US = 0.0343f;  // speed of sound at ~20 C; calibrate at install
