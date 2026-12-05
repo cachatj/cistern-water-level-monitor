@@ -68,3 +68,6 @@ vcpkg_installed/
 Testing/
 .cache/
 .DS_Store
+
+# Local Wi-Fi / MAC secrets
+include/secrets.h

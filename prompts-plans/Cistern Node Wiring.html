@@ -270,7 +270,7 @@ li::marker { color: var(--muted); }
     <div>
       <p class="eyebrow">Cistern Water Level Monitor · Outdoor node · Rev 2</p>
       <h1>Outdoor node wiring</h1>
-      <p class="lede">Drawn from the updated README (Oct 7, 2026). Pins use the labels printed on the board (D18, VIN). The small text under each one gives the GPIO number used in code and where the pin sits on the board. The sensor wiring is the same in both modes. Only the power source and the top of the battery divider change.</p>
+      <p class="lede">Drawn from the updated README (Dec 5, 2026). Pins use the labels printed on the board (D18, VIN). The small text under each one gives the GPIO number used in code and where the pin sits on the board. The sensor wiring is the same in both modes. Only the power source, the top of the battery divider and the solar-sense divider (field only) change.</p>
     </div>
     <div class="modes" role="group" aria-label="Wiring mode">
       <button type="button" id="mode-bench" data-mode="bench" aria-pressed="true">Bench test (USB)</button>
@@ -491,8 +491,8 @@ li::marker { color: var(--muted); }
         <path class="w w-gnd" d="M1110 370 V378"/>
         <use href="#gnd" class="gsym" x="1110" y="378"/>
 
-        <!-- ===================== OLED (bench only) ===================== -->
-        <g class="bench-fade">
+        <!-- ===================== OLED status display (bench and field) ===================== -->
+        <g>
           <path class="w w-sig" d="M710 450 H960"/>
           <path class="w w-sig" d="M710 480 H960"/>
           <text class="t-wire" x="760" y="443" text-anchor="middle">SDA</text>
@@ -505,12 +505,34 @@ li::marker { color: var(--muted); }
           <text class="t-pin" x="1110" y="502" text-anchor="middle">GND</text>
           <text class="t-title" x="1066" y="454" text-anchor="middle">OLED 0.96″</text>
           <text class="t-sub" x="1066" y="470" text-anchor="middle">SSD1306 · I2C 0x3C</text>
-          <text class="t-status" x="1052" y="489" text-anchor="middle">BENCH ONLY</text>
+          <text class="t-status" x="1052" y="489" text-anchor="middle">IN HAND</text>
           <path class="w w-3v3" d="M995 420 V400"/>
           <line class="w w-3v3 bar" x1="983" y1="400" x2="1007" y2="400"/>
           <text class="t-flag f-3v3" x="995" y="392" text-anchor="middle">3V3</text>
           <path class="w w-gnd" d="M1110 510 V516"/>
           <use href="#gnd" class="gsym" x="1110" y="516"/>
+        </g>
+
+        <!-- ===================== SOLAR SENSE (field) ===================== -->
+        <g class="field-only">
+          <circle class="dot dot-bat" cx="200" cy="130" r="3.6"/>
+          <path class="w w-bat" d="M200 130 V100"/>
+          <line class="w w-bat bar" x1="186" y1="100" x2="214" y2="100"/>
+          <text class="t-flag f-bat" x="200" y="92" text-anchor="middle">PANEL+</text>
+          <line class="w w-bat bar" x1="466" y1="440" x2="494" y2="440"/>
+          <text class="t-flag f-bat" x="480" y="432" text-anchor="middle">PANEL+</text>
+          <path class="w w-bat" d="M480 440 V450"/>
+          <rect class="res" x="474" y="450" width="12" height="40"/>
+          <text class="t-val" x="466" y="474" text-anchor="end">100 kΩ</text>
+          <path class="w w-sig" d="M480 490 V510 M480 500 H520"/>
+          <circle class="dot dot-sig" cx="480" cy="500" r="3.6"/>
+          <rect class="res" x="474" y="510" width="12" height="40"/>
+          <text class="t-val" x="466" y="534" text-anchor="end">100 kΩ</text>
+          <path class="w w-gnd" d="M480 550 V558"/>
+          <use href="#gnd" class="gsym" x="480" y="558"/>
+          <text class="t-wire" x="466" y="504" text-anchor="end">solar sense</text>
+          <text class="t-pin" x="530" y="504">D35</text>
+          <text class="t-gpio" x="530" y="517">GPIO 35 · L5</text>
         </g>
 
         <!-- ===================== LEGEND ===================== -->
@@ -535,10 +557,10 @@ li::marker { color: var(--muted); }
         <line class="tb-rule" x1="740" y1="649" x2="1150" y2="649"/>
         <line class="tb-rule" x1="1040" y1="620" x2="1040" y2="678"/>
         <text class="t-title" x="752" y="640">CISTERN MONITOR · OUTDOOR NODE</text>
-        <text class="t-pin bench-only" x="752" y="668">Wiring rev 2 · Bench test (USB)</text>
-        <text class="t-pin field-only" x="752" y="668">Wiring rev 2 · Field (solar + battery)</text>
-        <text class="t-pin" x="1095" y="640" text-anchor="middle">REV 2</text>
-        <text class="t-pin" x="1095" y="668" text-anchor="middle">2026-10-07</text>
+        <text class="t-pin bench-only" x="752" y="668">Wiring rev 3 · Bench test (USB)</text>
+        <text class="t-pin field-only" x="752" y="668">Wiring rev 3 · Field (solar + battery)</text>
+        <text class="t-pin" x="1095" y="640" text-anchor="middle">REV 3</text>
+        <text class="t-pin" x="1095" y="668" text-anchor="middle">2026-12-05</text>
       </svg>
     </div>
     <figcaption id="cap"></figcaption>
@@ -1183,7 +1205,7 @@ li::marker { color: var(--muted); }
           <rect class="oled-scr" x="150" y="32" width="82" height="38" rx="2"/>
           <text class="mod-txt" x="108" y="48" text-anchor="middle">OLED</text>
           <text class="mod-sub" x="108" y="62" text-anchor="middle">SSD1306</text>
-          <text class="mod-sub" x="191" y="56" text-anchor="middle">bench only</text>
+          <text class="mod-sub" x="191" y="56" text-anchor="middle">status display</text>
           <text class="mod-pin" x="96" y="86" text-anchor="middle">GND</text>
           <line class="pinstub" x1="96" y1="90" x2="96" y2="98"/>
           <text class="mod-pin" x="122" y="86" text-anchor="middle">VCC</text>
@@ -1195,10 +1217,10 @@ li::marker { color: var(--muted); }
           <rect class="jsn-pcb" x="890" y="122" width="210" height="128" rx="6"/>
           <text class="mod-txt" x="1010" y="160" text-anchor="middle">JSN-SR04T</text>
           <text class="mod-sub" x="1010" y="176" text-anchor="middle">V3.0 driver board</text>
-          <text class="mod-pin" x="898" y="154">5V</text>
-          <text class="mod-pin" x="898" y="180">Trig</text>
-          <text class="mod-pin" x="898" y="206">Echo</text>
-          <text class="mod-pin" x="898" y="232">GND</text>
+          <text class="mod-pin" x="898" y="154">GND</text>
+          <text class="mod-pin" x="898" y="180">Echo</text>
+          <text class="mod-pin" x="898" y="206">Trig</text>
+          <text class="mod-pin" x="898" y="232">VCC</text>
           <path class="probe-cable" d="M1100 210 C 1140 210, 1150 240, 1150 268"/>
           <rect class="probe" x="1128" y="268" width="44" height="40" rx="8"/>
           <text class="mod-note" x="1150" y="324" text-anchor="middle">probe</text>
@@ -1290,17 +1312,17 @@ li::marker { color: var(--muted); }
           <path class="jw wr-scl" d="M254 254 L296 254 L296 124 L148 124 L148 98"/>
           <path class="halo" d="M254 362 L306 362 L306 116 L174 116 L174 98"/>
           <path class="jw wr-sda" d="M254 362 L306 362 L306 116 L174 116 L174 98"/>
-          <path class="halo" d="M890 150 L856 150 L856 140.5 L794 140.5 L794 151"/>
-          <path class="jw wr-5v" d="M890 150 L856 150 L856 140.5 L794 140.5 L794 151"/>
-          <circle class="jend wr-5v" cx="794" cy="151" r="3.6"/>
-          <path class="halo" d="M890 176 L876 176 L876 161.5 L330 161.5 L330 470 L254 470"/>
-          <path class="jw wr-trig" d="M890 176 L876 176 L876 161.5 L330 161.5 L330 470 L254 470"/>
-          <path class="halo" d="M890 202 L846 202 L846 182.5 L754 182.5 L754 172"/>
-          <path class="jw wr-echo5" d="M890 202 L846 202 L846 182.5 L754 182.5 L754 172"/>
+          <path class="halo" d="M890 150 L816 150 L816 151"/>
+          <path class="jw wr-gnd" d="M890 150 L816 150 L816 151"/>
+          <circle class="jend wr-gnd" cx="816" cy="151" r="3.6"/>
+          <path class="halo" d="M890 176 L846 176 L846 182.5 L754 182.5 L754 172"/>
+          <path class="jw wr-echo5" d="M890 176 L846 176 L846 182.5 L754 182.5 L754 172"/>
           <circle class="jend wr-echo5" cx="754" cy="172" r="3.6"/>
-          <path class="halo" d="M890 228 L866 228 L866 298 L816 298"/>
-          <path class="jw wr-gnd" d="M890 228 L866 228 L866 298 L816 298"/>
-          <circle class="jend wr-gnd" cx="816" cy="298" r="3.6"/>
+          <path class="halo" d="M890 202 L856 202 L856 371.5 L330 371.5 L330 470 L254 470"/>
+          <path class="jw wr-trig" d="M890 202 L856 202 L856 371.5 L330 371.5 L330 470 L254 470"/>
+          <path class="halo" d="M890 228 L876 228 L876 392.5 L794 392.5 L794 403"/>
+          <path class="jw wr-5v" d="M890 228 L876 228 L876 392.5 L794 392.5 L794 403"/>
+          <circle class="jend wr-5v" cx="794" cy="403" r="3.6"/>
           <path class="halo" d="M254 434 L316 434 L316 245.5 L666 245.5 L666 256"/>
           <path class="jw wr-d18" d="M254 434 L316 434 L316 245.5 L666 245.5 L666 256"/>
           <circle class="jend wr-d18" cx="666" cy="256" r="3.6"/>
@@ -1340,7 +1362,7 @@ li::marker { color: var(--muted); }
       <table>
         <thead><tr><th>Wire or part</th><th>From</th><th>To</th><th>Purpose</th></tr></thead>
         <tbody>
-          <tr><td><span class="sw sw-3v3"></span>orange wire</td><td>ESP32 3V3 terminal</td><td>Left + strip, row 29</td><td>Makes the left + strip the 3.3 V rail</td></tr><tr><td><span class="sw sw-gnd"></span>black wire</td><td>ESP32 GND terminal (right block)</td><td>Left − strip, row 28</td><td>Ground</td></tr><tr><td><span class="sw sw-5v"></span>red wire</td><td>ESP32 VIN terminal</td><td>Right + strip, row 25</td><td>Makes the right + strip the 5 V rail (USB 5 V)</td></tr><tr><td><span class="sw sw-gnd"></span>black wire</td><td>Left − strip, row 1</td><td>Right − strip, row 1</td><td>Joins the two ground strips</td></tr><tr><td><span class="sw sw-echo5"></span>yellow wire</td><td>JSN-SR04T Echo</td><td>3j</td><td>Echo before the divider (5 V)</td></tr><tr><td><span class="sw sw-res"></span>R1 · 1 kΩ</td><td>3g</td><td>7g</td><td>Divider, top</td></tr><tr><td><span class="sw sw-res"></span>R2a · 2.2 kΩ</td><td>7h</td><td>11h</td><td>Divider, bottom (with R2b)</td></tr><tr><td><span class="sw sw-res"></span>R2b · 22 kΩ</td><td>7i</td><td>11i</td><td>In parallel with R2a = 2.0 kΩ</td></tr><tr><td><span class="sw sw-gnd"></span>black wire</td><td>11j</td><td>Right − strip, row 11</td><td>Divider to ground</td></tr><tr><td><span class="sw sw-d18"></span>blue wire</td><td>7f</td><td>ESP32 D18 terminal</td><td>Echo after the divider (≈3.3 V)</td></tr><tr><td><span class="sw sw-5v"></span>red wire</td><td>JSN-SR04T 5V</td><td>Right + strip, row 2</td><td>Sensor power</td></tr><tr><td><span class="sw sw-gnd"></span>black wire</td><td>JSN-SR04T GND</td><td>Right − strip, row 9</td><td>Sensor ground</td></tr><tr><td><span class="sw sw-trig"></span>green wire</td><td>JSN-SR04T Trig</td><td>ESP32 D5 terminal</td><td>Direct, no breadboard</td></tr><tr><td><span class="sw sw-gauge"></span>gauge wire B</td><td>Rain gauge switch wire B</td><td>15d</td><td>Rain signal</td></tr><tr><td><span class="sw sw-res"></span>R3 · 10 kΩ</td><td>15b</td><td>19b</td><td>Pull-up</td></tr><tr><td><span class="sw sw-3v3"></span>orange wire</td><td>19a</td><td>Left + strip, row 19</td><td>Pull-up to 3.3 V</td></tr><tr><td><span class="sw sw-rain"></span>purple wire</td><td>15e</td><td>ESP32 D27 terminal</td><td>Rain signal to the ESP32</td></tr><tr><td><span class="sw sw-gauge"></span>gauge wire A</td><td>Rain gauge switch wire A</td><td>Right − strip, row 16</td><td>Rain gauge ground side</td></tr><tr><td><span class="sw sw-5v"></span>red wire</td><td>22j</td><td>Right + strip, row 22</td><td>Top of the battery stand-in</td></tr><tr><td><span class="sw sw-res"></span>R4 · 100 kΩ</td><td>22h</td><td>26h</td><td>Battery divider, top</td></tr><tr><td><span class="sw sw-res"></span>R5 · 100 kΩ</td><td>26i</td><td>30i</td><td>Battery divider, bottom</td></tr><tr><td><span class="sw sw-gnd"></span>black wire</td><td>30j</td><td>Right − strip, row 29</td><td>Battery divider to ground</td></tr><tr><td><span class="sw sw-batt"></span>teal wire</td><td>26f</td><td>ESP32 D34 terminal</td><td>Connect last, after row 26 measures 2.4–2.5 V</td></tr><tr><td><span class="sw sw-3v3"></span>orange wire</td><td>OLED VCC</td><td>Left + strip, row 1</td><td>Display power</td></tr><tr><td><span class="sw sw-gnd"></span>black wire</td><td>OLED GND</td><td>Left − strip, row 2</td><td>Display ground</td></tr><tr><td><span class="sw sw-sda"></span>pink wire</td><td>OLED SDA</td><td>ESP32 D21 terminal</td><td>Direct, no breadboard</td></tr><tr><td><span class="sw sw-scl"></span>brown wire</td><td>OLED SCL</td><td>ESP32 D22 terminal</td><td>Direct, no breadboard</td></tr>
+          <tr><td><span class="sw sw-3v3"></span>orange wire</td><td>ESP32 3V3 terminal</td><td>Left + strip, row 29</td><td>Makes the left + strip the 3.3 V rail</td></tr><tr><td><span class="sw sw-gnd"></span>black wire</td><td>ESP32 GND terminal (right block)</td><td>Left − strip, row 28</td><td>Ground</td></tr><tr><td><span class="sw sw-5v"></span>red wire</td><td>ESP32 VIN terminal</td><td>Right + strip, row 25</td><td>Makes the right + strip the 5 V rail (USB 5 V)</td></tr><tr><td><span class="sw sw-gnd"></span>black wire</td><td>Left − strip, row 1</td><td>Right − strip, row 1</td><td>Joins the two ground strips</td></tr><tr><td><span class="sw sw-echo5"></span>yellow wire</td><td>JSN-SR04T Echo</td><td>3j</td><td>Echo before the divider (5 V)</td></tr><tr><td><span class="sw sw-res"></span>R1 · 1 kΩ</td><td>3g</td><td>7g</td><td>Divider, top</td></tr><tr><td><span class="sw sw-res"></span>R2a · 2.2 kΩ</td><td>7h</td><td>11h</td><td>Divider, bottom (with R2b)</td></tr><tr><td><span class="sw sw-res"></span>R2b · 22 kΩ</td><td>7i</td><td>11i</td><td>In parallel with R2a = 2.0 kΩ</td></tr><tr><td><span class="sw sw-gnd"></span>black wire</td><td>11j</td><td>Right − strip, row 11</td><td>Divider to ground</td></tr><tr><td><span class="sw sw-d18"></span>blue wire</td><td>7f</td><td>ESP32 D18 terminal</td><td>Echo after the divider (≈3.3 V)</td></tr><tr><td><span class="sw sw-5v"></span>red wire</td><td>JSN-SR04T VCC (5V)</td><td>Right + strip, row 14</td><td>Sensor power</td></tr><tr><td><span class="sw sw-gnd"></span>black wire</td><td>JSN-SR04T GND</td><td>Right − strip, row 2</td><td>Sensor ground</td></tr><tr><td><span class="sw sw-trig"></span>green wire</td><td>JSN-SR04T Trig</td><td>ESP32 D5 terminal</td><td>Direct, no breadboard</td></tr><tr><td><span class="sw sw-gauge"></span>gauge wire B</td><td>Rain gauge switch wire B</td><td>15d</td><td>Rain signal</td></tr><tr><td><span class="sw sw-res"></span>R3 · 10 kΩ</td><td>15b</td><td>19b</td><td>Pull-up</td></tr><tr><td><span class="sw sw-3v3"></span>orange wire</td><td>19a</td><td>Left + strip, row 19</td><td>Pull-up to 3.3 V</td></tr><tr><td><span class="sw sw-rain"></span>purple wire</td><td>15e</td><td>ESP32 D27 terminal</td><td>Rain signal to the ESP32</td></tr><tr><td><span class="sw sw-gauge"></span>gauge wire A</td><td>Rain gauge switch wire A</td><td>Right − strip, row 16</td><td>Rain gauge ground side</td></tr><tr><td><span class="sw sw-5v"></span>red wire</td><td>22j</td><td>Right + strip, row 22</td><td>Top of the battery stand-in</td></tr><tr><td><span class="sw sw-res"></span>R4 · 100 kΩ</td><td>22h</td><td>26h</td><td>Battery divider, top</td></tr><tr><td><span class="sw sw-res"></span>R5 · 100 kΩ</td><td>26i</td><td>30i</td><td>Battery divider, bottom</td></tr><tr><td><span class="sw sw-gnd"></span>black wire</td><td>30j</td><td>Right − strip, row 29</td><td>Battery divider to ground</td></tr><tr><td><span class="sw sw-batt"></span>teal wire</td><td>26f</td><td>ESP32 D34 terminal</td><td>Connect last, after row 26 measures 2.4–2.5 V</td></tr><tr><td><span class="sw sw-3v3"></span>orange wire</td><td>OLED VCC</td><td>Left + strip, row 1</td><td>Display power</td></tr><tr><td><span class="sw sw-gnd"></span>black wire</td><td>OLED GND</td><td>Left − strip, row 2</td><td>Display ground</td></tr><tr><td><span class="sw sw-sda"></span>pink wire</td><td>OLED SDA</td><td>ESP32 D21 terminal</td><td>Direct, no breadboard</td></tr><tr><td><span class="sw sw-scl"></span>brown wire</td><td>OLED SCL</td><td>ESP32 D22 terminal</td><td>Direct, no breadboard</td></tr>
         </tbody>
       </table>
     </div>
@@ -1377,8 +1399,9 @@ li::marker { color: var(--muted); }
           <text class="t-pin" x="180" y="194" text-anchor="end">D34</text>
           <text class="t-legend" x="138" y="194" text-anchor="end">battery sense</text>
           <text class="t-gpio" x="218" y="193.5">4</text>
-          <circle class="pin-off" cx="205" cy="220" r="5"/>
-          <text class="t-pin dim" x="180" y="224" text-anchor="end">D35</text>
+          <circle class="pf-sig" cx="205" cy="220" r="6.5"/>
+          <text class="t-pin" x="180" y="224" text-anchor="end">D35</text>
+          <text class="t-legend" x="138" y="224" text-anchor="end">solar sense</text>
           <text class="t-gpio" x="218" y="223.5">5</text>
           <circle class="pin-off" cx="205" cy="250" r="5"/>
           <text class="t-pin dim" x="180" y="254" text-anchor="end">D32</text>
@@ -1481,8 +1504,9 @@ li::marker { color: var(--muted); }
             <tr><td class="gpio">D18</td><td class="gpio">18</td><td class="gpio">R7</td><td>JSN-SR04T Echo</td><td><span class="mono">1 kΩ</span> in series, <span class="mono">2.2 kΩ</span> ∥ <span class="mono">22 kΩ</span> (= 2.0 kΩ) to GND</td></tr>
             <tr><td class="gpio">D27</td><td class="gpio">27</td><td class="gpio">L10</td><td>Rain gauge switch</td><td><span class="mono">10 kΩ</span> pull-up to 3V3</td></tr>
             <tr><td class="gpio">D34</td><td class="gpio">34</td><td class="gpio">L4</td><td>Battery divider</td><td><span class="mono">100 kΩ</span> + <span class="mono">100 kΩ</span>. Input-only.</td></tr>
-            <tr><td class="gpio">D21</td><td class="gpio">21</td><td class="gpio">R5</td><td>OLED SDA</td><td>Bench only</td></tr>
-            <tr><td class="gpio">D22</td><td class="gpio">22</td><td class="gpio">R2</td><td>OLED SCL</td><td>Bench only</td></tr>
+            <tr><td class="gpio">D35</td><td class="gpio">35</td><td class="gpio">L5</td><td>Solar-sense divider (field)</td><td><span class="mono">100 kΩ</span> + <span class="mono">100 kΩ</span> from TP4056 IN+. Input-only.</td></tr>
+            <tr><td class="gpio">D21</td><td class="gpio">21</td><td class="gpio">R5</td><td>OLED SDA</td><td>Status display in the box</td></tr>
+            <tr><td class="gpio">D22</td><td class="gpio">22</td><td class="gpio">R2</td><td>OLED SCL</td><td>Status display in the box</td></tr>
             <tr><td class="gpio">VIN</td><td class="gpio">—</td><td class="gpio">L15</td><td>5 V rail</td><td>Out on USB; in from U3V16F5 in the field</td></tr>
             <tr><td class="gpio">3V3</td><td class="gpio">—</td><td class="gpio">R15</td><td>3.3 V rail</td><td>Board regulator output</td></tr>
             <tr><td class="gpio">GND</td><td class="gpio">—</td><td class="gpio">L14, R14</td><td>Ground</td><td>Either pin</td></tr>
@@ -1501,7 +1525,7 @@ li::marker { color: var(--muted); }
     <p class="foot" style="margin:0 0 12px;max-width:80ch">On this board, holes A–E in each numbered column are connected to each other, and so are F–J. Each of those 5-hole strips works as a small rail. A colored strip below is one connection point. Check two holes in the same strip with continuity mode before soldering: they should beep. The ESP32 stays on its screw-terminal adapter, and the TP4056 and U3V16F5 mount on the enclosure plate as modules.</p>
     <figure style="margin:0">
       <div class="scroll">
-        <svg class="jb" viewBox="0 0 980 630" role="img" aria-label="Hole-by-hole layout of the EPLZON junction board: six resistors, one jumper, and fifteen wire holes on nine strips (5V, 3V3, two ground strips, B+, battery sense, Echo in, Echo node, rain node).">
+        <svg class="jb" viewBox="0 0 980 630" role="img" aria-label="Hole-by-hole layout of the EPLZON junction board: eight resistors, one jumper, and seventeen wire holes on eleven strips (5V, 3V3, two ground strips, B+, battery sense, panel input, solar sense, Echo in, Echo node, rain node).">
           <rect class="jb-board" x="100" y="50" width="740" height="560" rx="18"/>
           <rect class="strip used t-bat s-bat" x="135" y="94" width="30" height="192" rx="14"/>
           <rect class="strip used t-sig s-sig" x="135" y="374" width="30" height="192" rx="14"/>
@@ -1527,15 +1551,15 @@ li::marker { color: var(--muted); }
           <rect class="strip" x="535" y="374" width="30" height="192" rx="14"/>
           <rect class="strip" x="575" y="94" width="30" height="192" rx="14"/>
           <rect class="strip" x="575" y="374" width="30" height="192" rx="14"/>
-          <rect class="strip used t-5v s-5v" x="615" y="94" width="30" height="192" rx="14"/>
+          <rect class="strip used t-sig s-sig" x="615" y="94" width="30" height="192" rx="14"/>
           <rect class="strip used t-sig s-sig" x="615" y="374" width="30" height="192" rx="14"/>
           <rect class="strip" x="655" y="94" width="30" height="192" rx="14"/>
           <rect class="strip" x="655" y="374" width="30" height="192" rx="14"/>
-          <rect class="strip" x="695" y="94" width="30" height="192" rx="14"/>
+          <rect class="strip used t-5v s-5v" x="695" y="94" width="30" height="192" rx="14"/>
           <rect class="strip" x="695" y="374" width="30" height="192" rx="14"/>
           <rect class="strip" x="735" y="94" width="30" height="192" rx="14"/>
           <rect class="strip" x="735" y="374" width="30" height="192" rx="14"/>
-          <rect class="strip" x="775" y="94" width="30" height="192" rx="14"/>
+          <rect class="strip used t-bat s-bat" x="775" y="94" width="30" height="192" rx="14"/>
           <rect class="strip used t-3v3 s-3v3" x="775" y="374" width="30" height="192" rx="14"/>
           <text class="jb-num" x="150" y="80" text-anchor="middle">1</text>
           <text class="jb-num" x="150" y="592" text-anchor="middle">1</text>
@@ -1775,34 +1799,44 @@ li::marker { color: var(--muted); }
           <text class="jb-node f-bat" x="170" y="302">B+</text>
           <text class="jb-node f-sig" x="310" y="302" text-anchor="middle">BATT</text>
           <text class="jb-node f-gnd" x="480" y="302">GND</text>
-          <text class="jb-node f-5v" x="630" y="302" text-anchor="middle">5V</text>
+          <text class="jb-node f-sig" x="630" y="302" text-anchor="middle">SOLAR</text>
+          <text class="jb-node f-5v" x="710" y="302" text-anchor="middle">5V</text>
+          <text class="jb-node f-bat" x="770" y="302" text-anchor="end">PANEL</text>
           <line class="jumper" x1="470" y1="270" x2="470" y2="390"/>
           <circle class="lead" cx="470" cy="270" r="5"/><circle class="lead" cx="470" cy="390" r="5"/>
           <text class="jb-note" x="480" y="334">jumper wire 9E–9F</text>
           <line class="rlead" x1="150" y1="550" x2="310" y2="550"/>
           <circle class="lead" cx="150" cy="550" r="5"/><circle class="lead" cx="310" cy="550" r="5"/>
-          <rect class="rbody" x="184.0" y="539" width="92" height="22" rx="10"/>
-          <text class="rtext" x="230.0" y="554" text-anchor="middle">R1 · 1 kΩ</text>
+          <rect class="rbody" x="184" y="539" width="92" height="22" rx="10"/>
+          <text class="rtext" x="230" y="554" text-anchor="middle">R1 · 1 kΩ</text>
           <line class="rlead" x1="310" y1="510" x2="470" y2="510"/>
           <circle class="lead" cx="310" cy="510" r="5"/><circle class="lead" cx="470" cy="510" r="5"/>
-          <rect class="rbody" x="344.0" y="499" width="92" height="22" rx="10"/>
-          <text class="rtext" x="390.0" y="514" text-anchor="middle">R2a · 2.2 kΩ</text>
+          <rect class="rbody" x="344" y="499" width="92" height="22" rx="10"/>
+          <text class="rtext" x="390" y="514" text-anchor="middle">R2a · 2.2 kΩ</text>
           <line class="rlead" x1="310" y1="470" x2="470" y2="470"/>
           <circle class="lead" cx="310" cy="470" r="5"/><circle class="lead" cx="470" cy="470" r="5"/>
-          <rect class="rbody" x="344.0" y="459" width="92" height="22" rx="10"/>
-          <text class="rtext" x="390.0" y="474" text-anchor="middle">R2b · 22 kΩ</text>
+          <rect class="rbody" x="344" y="459" width="92" height="22" rx="10"/>
+          <text class="rtext" x="390" y="474" text-anchor="middle">R2b · 22 kΩ</text>
           <line class="rlead" x1="630" y1="550" x2="790" y2="550"/>
           <circle class="lead" cx="630" cy="550" r="5"/><circle class="lead" cx="790" cy="550" r="5"/>
-          <rect class="rbody" x="664.0" y="539" width="92" height="22" rx="10"/>
-          <text class="rtext" x="710.0" y="554" text-anchor="middle">R3 · 10 kΩ</text>
+          <rect class="rbody" x="664" y="539" width="92" height="22" rx="10"/>
+          <text class="rtext" x="710" y="554" text-anchor="middle">R3 · 10 kΩ</text>
           <line class="rlead" x1="150" y1="110" x2="310" y2="110"/>
           <circle class="lead" cx="150" cy="110" r="5"/><circle class="lead" cx="310" cy="110" r="5"/>
-          <rect class="rbody" x="184.0" y="99" width="92" height="22" rx="10"/>
-          <text class="rtext" x="230.0" y="114" text-anchor="middle">R4 · 100 kΩ</text>
+          <rect class="rbody" x="184" y="99" width="92" height="22" rx="10"/>
+          <text class="rtext" x="230" y="114" text-anchor="middle">R4 · 100 kΩ</text>
           <line class="rlead" x1="310" y1="150" x2="470" y2="150"/>
           <circle class="lead" cx="310" cy="150" r="5"/><circle class="lead" cx="470" cy="150" r="5"/>
-          <rect class="rbody" x="344.0" y="139" width="92" height="22" rx="10"/>
-          <text class="rtext" x="390.0" y="154" text-anchor="middle">R5 · 100 kΩ</text>
+          <rect class="rbody" x="344" y="139" width="92" height="22" rx="10"/>
+          <text class="rtext" x="390" y="154" text-anchor="middle">R5 · 100 kΩ</text>
+          <line class="rlead" x1="630" y1="150" x2="790" y2="150"/>
+          <circle class="lead" cx="630" cy="150" r="5"/><circle class="lead" cx="790" cy="150" r="5"/>
+          <rect class="rbody" x="664" y="139" width="92" height="22" rx="10"/>
+          <text class="rtext" x="710" y="154" text-anchor="middle">R6 · 100 kΩ</text>
+          <line class="rlead" x1="470" y1="110" x2="630" y2="110"/>
+          <circle class="lead" cx="470" cy="110" r="5"/><circle class="lead" cx="630" cy="110" r="5"/>
+          <rect class="rbody" x="504" y="99" width="92" height="22" rx="10"/>
+          <text class="rtext" x="550" y="114" text-anchor="middle">R7 · 100 kΩ</text>
           <circle class="wire-dot f-sig" cx="150" cy="470" r="8.5"/>
           <rect class="tag s-sig" x="164" y="460" width="60" height="20" rx="4"/>
           <text class="tagtext" x="169" y="474">JSN Echo</text>
@@ -1810,20 +1844,23 @@ li::marker { color: var(--muted); }
           <rect class="tag s-sig" x="324" y="420" width="47" height="20" rx="4"/>
           <text class="tagtext" x="329" y="434">to D18</text>
           <circle class="wire-dot f-gnd" cx="470" cy="550" r="8.5"/>
-          <rect class="tag s-gnd" x="484" y="540" width="118" height="20" rx="4"/>
-          <text class="tagtext" x="489" y="554">rain gauge wire A</text>
+          <rect class="tag s-gnd" x="484" y="540" width="79" height="20" rx="4"/>
+          <text class="tagtext" x="489" y="554">rain wire A</text>
           <circle class="wire-dot f-gnd" cx="470" cy="430" r="8.5"/>
           <rect class="tag s-gnd" x="484" y="420" width="54" height="20" rx="4"/>
           <text class="tagtext" x="489" y="434">JSN GND</text>
           <circle class="wire-dot f-sig" cx="630" cy="390" r="8.5"/>
-          <rect class="tag s-sig" x="644" y="380" width="118" height="20" rx="4"/>
-          <text class="tagtext" x="649" y="394">rain gauge wire B</text>
+          <rect class="tag s-sig" x="644" y="380" width="79" height="20" rx="4"/>
+          <text class="tagtext" x="649" y="394">rain wire B</text>
           <circle class="wire-dot f-sig" cx="630" cy="430" r="8.5"/>
           <rect class="tag s-sig" x="644" y="420" width="47" height="20" rx="4"/>
           <text class="tagtext" x="649" y="434">to D27</text>
           <circle class="wire-dot f-3v3" cx="790" cy="470" r="8.5"/>
-          <rect class="tag s-3v3" x="709.4" y="460" width="67" height="20" rx="4"/>
-          <text class="tagtext" x="714.4" y="474">ESP32 3V3</text>
+          <rect class="tag s-3v3" x="709" y="460" width="67" height="20" rx="4"/>
+          <text class="tagtext" x="714" y="474">ESP32 3V3</text>
+          <circle class="wire-dot f-3v3" cx="790" cy="510" r="8.5"/>
+          <rect class="tag s-3v3" x="716" y="500" width="60" height="20" rx="4"/>
+          <text class="tagtext" x="721" y="514">OLED VCC</text>
           <circle class="wire-dot f-bat" cx="150" cy="190" r="8.5"/>
           <rect class="tag s-bat" x="164" y="180" width="67" height="20" rx="4"/>
           <text class="tagtext" x="169" y="194">TP4056 B+</text>
@@ -1834,24 +1871,27 @@ li::marker { color: var(--muted); }
           <rect class="tag s-gnd" x="484" y="220" width="67" height="20" rx="4"/>
           <text class="tagtext" x="489" y="234">ESP32 GND</text>
           <circle class="wire-dot f-gnd" cx="470" cy="190" r="8.5"/>
-          <rect class="tag s-gnd" x="484" y="180" width="79" height="20" rx="4"/>
-          <text class="tagtext" x="489" y="194">U3V16F5 GND</text>
-          <circle class="wire-dot f-gnd" cx="470" cy="110" r="8.5"/>
-          <rect class="tag s-gnd" x="484" y="100" width="79" height="20" rx="4"/>
-          <text class="tagtext" x="489" y="114">TP4056 OUT−</text>
-          <circle class="wire-dot f-5v" cx="630" cy="270" r="8.5"/>
-          <rect class="tag s-5v" x="644" y="260" width="86" height="20" rx="4"/>
-          <text class="tagtext" x="649" y="274">U3V16F5 VOUT</text>
-          <circle class="wire-dot f-5v" cx="630" cy="230" r="8.5"/>
-          <rect class="tag s-5v" x="644" y="220" width="86" height="20" rx="4"/>
-          <text class="tagtext" x="649" y="234">to ESP32 VIN</text>
-          <circle class="wire-dot f-5v" cx="630" cy="190" r="8.5"/>
-          <rect class="tag s-5v" x="644" y="180" width="47" height="20" rx="4"/>
-          <text class="tagtext" x="649" y="194">JSN 5V</text>
+          <rect class="tag s-gnd" x="484" y="180" width="67" height="20" rx="4"/>
+          <text class="tagtext" x="489" y="194">boost GND</text>
+          <circle class="wire-dot f-sig" cx="630" cy="230" r="8.5"/>
+          <rect class="tag s-sig" x="644" y="220" width="47" height="20" rx="4"/>
+          <text class="tagtext" x="649" y="234">to D35</text>
+          <circle class="wire-dot f-5v" cx="710" cy="270" r="8.5"/>
+          <rect class="tag s-5v" x="724" y="260" width="35" height="20" rx="4"/>
+          <text class="tagtext" x="729" y="274">VOUT</text>
+          <circle class="wire-dot f-5v" cx="710" cy="230" r="8.5"/>
+          <rect class="tag s-5v" x="724" y="220" width="47" height="20" rx="4"/>
+          <text class="tagtext" x="729" y="234">to VIN</text>
+          <circle class="wire-dot f-5v" cx="710" cy="190" r="8.5"/>
+          <rect class="tag s-5v" x="724" y="180" width="54" height="20" rx="4"/>
+          <text class="tagtext" x="729" y="194">JSN VCC</text>
+          <circle class="wire-dot f-bat" cx="790" cy="110" r="8.5"/>
+          <rect class="tag s-bat" x="729" y="100" width="47" height="20" rx="4"/>
+          <text class="tagtext" x="734" y="114">to IN+</text>
           <text class="jb-note" x="470" y="30" text-anchor="middle">Component side up · column 1 on the left · row J at the top (as in your photo)</text>
         </svg>
       </div>
-      <figcaption>Bars are resistors lying flat, with legs 4 holes apart. R2a and R2b sit side by side in parallel, which makes the 2 kΩ the divider needs. Filled dots are wire holes, and each tag says where that wire goes. Columns not colored stay empty.</figcaption>
+      <figcaption>Bars are resistors lying flat, with legs 4 holes apart. R2a and R2b sit side by side in parallel, which makes the 2 kΩ the Echo divider needs. R6 and R7 halve the solar panel's voltage for D35, so the ESP32 can tell when the battery is charging. Filled dots are wire holes, and each tag says where that wire goes. Columns not colored stay empty.</figcaption>
     </figure>
     <div class="cols" style="margin-top:16px">
       <div class="tablewrap">
@@ -1865,6 +1905,8 @@ li::marker { color: var(--muted); }
             <tr><td>R3 · 10 kΩ</td><td class="gpio">13A – 17A</td><td>brown black black red brown</td></tr>
             <tr><td>R4 · 100 kΩ</td><td class="gpio">1J – 5J</td><td>brown black black orange brown</td></tr>
             <tr><td>R5 · 100 kΩ</td><td class="gpio">5I – 9I</td><td>brown black black orange brown</td></tr>
+            <tr><td>R6 · 100 kΩ</td><td class="gpio">13I – 17I</td><td>brown black black orange brown</td></tr>
+            <tr><td>R7 · 100 kΩ</td><td class="gpio">9J – 13J</td><td>brown black black orange brown</td></tr>
             <tr><td>Jumper wire</td><td class="gpio">9E – 9F</td><td>Joins the two GND strips</td></tr>
           </tbody>
         </table>
@@ -1874,17 +1916,19 @@ li::marker { color: var(--muted); }
         <table>
           <thead><tr><th>Strip</th><th>Hole</th><th>Wire to</th></tr></thead>
           <tbody>
-            <tr><td>5V</td><td class="gpio">13F</td><td>U3V16F5 VOUT</td></tr>
-            <tr><td>5V</td><td class="gpio">13G</td><td>ESP32 VIN terminal</td></tr>
-            <tr><td>5V</td><td class="gpio">13H</td><td>JSN-SR04T 5V</td></tr>
+            <tr><td>5V</td><td class="gpio">15F</td><td>U3V16F5 VOUT</td></tr>
+            <tr><td>5V</td><td class="gpio">15G</td><td>ESP32 VIN terminal</td></tr>
+            <tr><td>5V</td><td class="gpio">15H</td><td>JSN-SR04T VCC</td></tr>
             <tr><td>3V3</td><td class="gpio">17C</td><td>ESP32 3V3 terminal</td></tr>
-            <tr><td>GND</td><td class="gpio">9J</td><td>TP4056 OUT−</td></tr>
+            <tr><td>3V3</td><td class="gpio">17B</td><td>OLED VCC</td></tr>
             <tr><td>GND</td><td class="gpio">9H</td><td>U3V16F5 GND</td></tr>
-            <tr><td>GND</td><td class="gpio">9G</td><td>ESP32 GND terminal</td></tr>
+            <tr><td>GND</td><td class="gpio">9G</td><td>ESP32 GND terminal (right block)</td></tr>
             <tr><td>GND</td><td class="gpio">9D</td><td>JSN-SR04T GND</td></tr>
             <tr><td>GND</td><td class="gpio">9A</td><td>Rain gauge wire A</td></tr>
             <tr><td>B+</td><td class="gpio">1H</td><td>TP4056 B+ (second wire on that pad)</td></tr>
             <tr><td>Battery</td><td class="gpio">5G</td><td>ESP32 D34 terminal</td></tr>
+            <tr><td>Panel</td><td class="gpio">17J</td><td>TP4056 IN+ (second wire on that pad)</td></tr>
+            <tr><td>Solar</td><td class="gpio">13G</td><td>ESP32 D35 terminal</td></tr>
             <tr><td>Echo in</td><td class="gpio">1C</td><td>JSN-SR04T Echo</td></tr>
             <tr><td>Echo</td><td class="gpio">5D</td><td>ESP32 D18 terminal</td></tr>
             <tr><td>Rain</td><td class="gpio">13E</td><td>Rain gauge wire B</td></tr>
@@ -1893,14 +1937,14 @@ li::marker { color: var(--muted); }
         </table>
       </div>
     </div>
-    <p class="foot" style="margin:12px 0 0">Wired directly, not through this board: JSN-SR04T Trig → D5 terminal, TP4056 OUT+ → U3V16F5 VIN, panel → TP4056 IN+/IN−, cell holder → TP4056 B+/B−. Use red wire for 5V, orange for 3V3 and black for GND so the strips are easy to tell apart.</p>
+    <p class="foot" style="margin:12px 0 0">Wired directly, not through this board: JSN-SR04T Trig → D5 terminal; OLED SDA → D21, SCL → D22 and GND → the ESP32 GND terminal on the left block (L14); TP4056 OUT+ → U3V16F5 VIN and OUT− → U3V16F5 GND; panel → TP4056 IN+/IN−; cell holder → TP4056 B+/B−. Use red wire for 5V, orange for 3V3 and black for GND so the strips are easy to tell apart.</p>
   </section>
 
   <div class="cols">
     <section class="panel" aria-labelledby="checks-h">
       <h2 id="checks-h">Check before power-on</h2>
       <ol class="bench-list">
-        <li>Set the multimeter to continuity and check each terminal you use (D5, D18, D27, D34, VIN, 3V3, GND) against its pin on the ESP32 itself. Each pair should beep.</li>
+        <li>Set the multimeter to continuity and check each terminal you use (D5, D18, D21, D22, D27, D34, VIN, 3V3, GND, plus D35 for the field build) against its pin on the ESP32 itself. Each pair should beep.</li>
         <li>Echo goes to the 1 kΩ resistor, never straight to D18.</li>
         <li>Measure the battery-divider junction with a multimeter before wiring D34. Expect ≈2.4–2.5 V. It must be under 3.3 V.</li>
         <li>Find the rain gauge's switch pair with continuity mode while tipping the bucket. It is normally the center two RJ11 conductors.</li>
@@ -1909,9 +1953,11 @@ li::marker { color: var(--muted); }
       <ol class="field-list" hidden>
         <li>Holder leads read ≤ 4.2 V with both cells in. A reading near 7–8 V means the holder is wired in series.</li>
         <li>Panel open-circuit voltage in full sun is ≤ 6.0 V. The TP4056 absolute maximum is 6.5 V.</li>
+        <li>The solar-sense junction reads ≤ 3.0 V in full sun (half the panel voltage) before its wire goes to D35.</li>
         <li>U3V16F5 output reads 4.8–5.2 V before the ESP32 is connected.</li>
         <li>Load grounds go to OUT−, not B−. Otherwise the protection circuit can't disconnect the load.</li>
         <li>With everything connected, measure deep-sleep current in series with the battery. Expect roughly 15–20 mA.</li>
+        <li>With the field firmware loaded, press BOOT on the ESP32. The OLED shows distance, battery % and the Wi-Fi line for 60 seconds, then goes dark. In sun, the battery value flashes.</li>
       </ol>
       <p class="foot" style="margin-top:14px">The 3.3 V rail comes from the ESP32's own 3V3 pin in both modes. Only the 5 V source changes.</p>
     </section>
@@ -1923,7 +1969,9 @@ li::marker { color: var(--muted); }
         <li>A U3V16F5 boost regulator sits between TP4056 OUT+ and the 5 V rail. The battery no longer feeds VIN directly.</li>
         <li>The 1N5819 diode is gone. The solar cable is soldered straight to TP4056 IN+/IN−.</li>
         <li>System ground is TP4056 OUT−. B− and IN− go only to the cells and the panel.</li>
-        <li>The rain gauge (D27 + 10 kΩ pull-up) and the bench OLED are now drawn.</li>
+        <li>The rain gauge (D27 + 10 kΩ pull-up) is now drawn.</li>
+        <li>The OLED stays in the outdoor box as a status display: distance, battery % (flashing while charging) and Wi-Fi status, shown for 60 seconds after pressing the ESP32’s BOOT button.</li>
+        <li>A second 100 kΩ / 100 kΩ divider from the panel input (TP4056 IN+) to D35 tells the firmware when the battery is charging.</li>
       </ul>
     </section>
   </div>
@@ -1938,7 +1986,7 @@ li::marker { color: var(--muted); }
   var fieldList = document.querySelector('.field-list');
   var captions = {
     bench: '<strong>Bench test.</strong> USB-C from your computer powers the ESP32, and its VIN pin feeds the 5 V rail for the ultrasonic sensor. Everything here can be built with parts in hand, plus a solderless breadboard. The battery divider takes its top from the 5 V rail as a stand-in, so D34 reads about 2.5 V.',
-    field: '<strong>Field.</strong> Solar charges the parallel 18650s through the TP4056. The U3V16F5 boosts the 3.0–4.2 V battery to a steady 5 V rail that feeds the ESP32 VIN pin and the ultrasonic sensor. The divider reads the battery directly from B+ (4.2 V max → 2.1 V at D34). The OLED is left out of the outdoor box.'
+    field: '<strong>Field.</strong> Solar charges the parallel 18650s through the TP4056. The U3V16F5 boosts the 3.0–4.2 V battery to a steady 5 V rail that feeds the ESP32 VIN pin and the ultrasonic sensor. The divider reads the battery directly from B+ (4.2 V max → 2.1 V at D34). A second divider halves the panel voltage for D35, so the firmware knows when the battery is charging. The OLED stays in the box as a status display.'
   };
   var bbsheet = document.getElementById('bbsheet');
   function setMode(mode) {
