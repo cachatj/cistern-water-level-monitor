@@ -1,46 +1,106 @@
+// Cistern outdoor node: field firmware (Phase 05).
+//
+// Sleeps most of the time. Wakes on:
+//   * timer (every REPORT_INTERVAL_MIN): read battery, solar, tank level, send to the CrowPanel over ESP-NOW
+//   * rain gauge tip (D27 LOW, ext0): count it, go straight back to sleep
+//   * BOOT button (GPIO 0 LOW, ext1) or power-up: show the OLED status screen for 60 s, then sleep
+// The node never joins Wi-Fi. The bench sketch lives in bench_main.txt.
+
 #include <Arduino.h>
 #include <Wire.h>
+#include <WiFi.h>
+#include <esp_wifi.h>
+#include <esp_now.h>
+#include <esp_sleep.h>
+#include <driver/rtc_io.h>
+#include <sys/time.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
+#include <ArduinoJson.h>
+#include "secrets.h"
 
-#define SCREEN_WIDTH 128
-#define SCREEN_HEIGHT 64
-Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
-
-// Pins (board labels in comments)
+// ---- Pins (board labels in comments) --------------------------------------
 const int TRIG_PIN  = 5;   // D5
 const int ECHO_PIN  = 18;  // D18, via 1k / (2.2k || 22k) divider
-const int RAIN_PIN  = 27;  // D27, 10k pull-up to 3V3
-const int BATT_PIN  = 34;  // D34, 100k / 100k divider (input-only pin)
+const int RAIN_PIN  = 27;  // D27, 10k pull-up to 3V3, RTC pin (ext0 wake)
+const int BATT_PIN  = 34;  // D34, 100k / 100k divider from B+ (input-only pin)
 const int SOLAR_PIN = 35;  // D35, 100k / 100k divider from TP4056 IN+ (input-only pin)
+const int BOOT_PIN  = 0;   // BOOT button, RTC pin (ext1 wake)
 
-// D35 gets wired in Phase 03.
-const bool SOLAR_SENSE_WIRED = true;
+// ---- Tank geometry (measure at install) ------------------------------------
+// Water is FULL_DEPTH_CM deep when the tank is full. The sensor face sits
+// SENSOR_ABOVE_FULL_CM above that full-water line (under 20 cm per the install).
+// Measure that gap and update it: every percentage depends on it.
+const float FULL_DEPTH_CM        = 134.0f;  // 53 in, bottom to full-water line
+const float SENSOR_ABOVE_FULL_CM = 15.0f;   // PLACEHOLDER: sensor face to full-water line
+const float SENSOR_TO_BOTTOM_CM  = FULL_DEPTH_CM + SENSOR_ABOVE_FULL_CM;
+
+// The JSN-SR04T can't see closer than this. Closer readings mean the water is
+// at or above the full line, so they count as 100%.
+const float BLIND_ZONE_CM = 20.0f;
+// No echo counts as full only if the last good reading was this close, i.e.
+// the water rose into the blind zone. Otherwise it's reported as a sensor error.
+const float NEAR_FULL_CM  = 35.0f;
+// Anything farther than the tank bottom plus a margin is a stray echo.
+const float MAX_VALID_CM  = SENSOR_TO_BOTTOM_CM + 30.0f;
 
 const float MM_PER_TIP      = 0.3f;     // MISOL spec; calibrate with a measured pour
 const float SOUND_CM_PER_US = 0.0343f;  // speed of sound at ~20 C; calibrate at install
-const float BLIND_ZONE_CM   = 25.0f;    // JSN-SR04T can't measure closer than this
 
-// Charging = the panel is producing AND the cells aren't full yet.
-const float PANEL_ON_V  = 4.5f;
-const float BATT_FULL_V = 4.15f;
+// ---- Timing -----------------------------------------------------------------
+const uint32_t REPORT_INTERVAL_MIN = 15;
+const uint32_t DISPLAY_ON_MS       = 60000;
+const uint32_t DISPLAY_READ_MS     = 5000;
+const uint32_t DISPLAY_BLINK_MS    = 500;
 
-// Name shown on the WiFi line. Phase 01 has no radio link, so it stays "None".
-// The field firmware (Phase 05) sets it to WIFI_SSID while the CrowPanel ACKs.
-const char *linkName = nullptr;
+// ---- Charging detection -----------------------------------------------------
+const float PANEL_ON_V  = 4.5f;   // panel producing
+const float BATT_FULL_V = 4.15f;  // cells close to full
 
-// ---- Rain gauge --------------------------------------------------------
-// Count one tip per switch closure. The switch stays closed for a few hundred
-// ms and bounces on release, so the counter only re-arms after the pin has
-// been HIGH (switch open) for 50 ms.
-volatile uint32_t rainTipCount = 0;
+// ---- State kept across deep sleep -------------------------------------------
+// RTC memory survives deep sleep but is cleared by power-up and by EN.
+RTC_DATA_ATTR uint8_t  rtcChannel      = WIFI_CHANNEL;
+RTC_DATA_ATTR uint32_t rtcSeq          = 0;
+RTC_DATA_ATTR volatile uint32_t rtcTipsPending = 0;  // tips not yet acked by the CrowPanel (ISR writes it)
+RTC_DATA_ATTR float    rtcBattSmoothV  = 0.0f;  // smoothed battery voltage
+RTC_DATA_ATTR float    rtcLastGoodCm   = -1.0f; // last real echo, for the no-echo rule
+RTC_DATA_ATTR bool     rtcLevelFull    = false; // last report was full
+RTC_DATA_ATTR bool     rtcLinkOk       = false; // CrowPanel acked the last packet
+RTC_DATA_ATTR int64_t  rtcNextReportUs = 0;     // when the next timer report is due
+
+// ---- Readings ---------------------------------------------------------------
+enum LevelState { LEVEL_OK, LEVEL_FULL, LEVEL_ERROR };
+
+struct Readings {
+  float distCm = -1.0f;     // median echo distance, -1 when none
+  LevelState level = LEVEL_ERROR;
+  int levelPct = -1;        // 0-100, -1 on error
+  float battV = 0.0f;       // smoothed
+  float solarV = 0.0f;
+  bool charging = false;
+};
+Readings rd;
+
+Adafruit_SSD1306 display(128, 64, &Wire, -1);
+uint8_t crowPanelMac[] = CROWPANEL_MAC;
+
+// Microseconds since first power-up. The RTC keeps this running through deep sleep.
+int64_t nowUs() {
+  struct timeval tv;
+  gettimeofday(&tv, nullptr);
+  return (int64_t)tv.tv_sec * 1000000LL + tv.tv_usec;
+}
+
+// ---- Rain gauge ---------------------------------------------------------------
+// One tip per switch closure. The switch stays closed for a few hundred ms and
+// bounces on release, so the counter re-arms only after 50 ms of HIGH.
 volatile bool rainArmed = true;
 bool waitingForRelease = false;
 unsigned long releaseStart = 0;
 
 void IRAM_ATTR handleRainTip() {
   if (rainArmed) {
-    rainTipCount++;
+    rtcTipsPending++;
     rainArmed = false;
   }
 }
@@ -60,52 +120,47 @@ void serviceRainGauge() {
   }
 }
 
-// ---- Ultrasonic --------------------------------------------------------
-float readDistanceOnceCm() {
-  digitalWrite(TRIG_PIN, LOW);
-  delayMicroseconds(5);
-  digitalWrite(TRIG_PIN, HIGH);
-  delayMicroseconds(20);                                // JSN-SR04T needs a 20 us trigger
-  digitalWrite(TRIG_PIN, LOW);
-
-  unsigned long us = pulseIn(ECHO_PIN, HIGH, 60000UL);  // 60 ms covers the 6 m maximum
-  if (us == 0) return -1.0f;
-  float cm = us * SOUND_CM_PER_US / 2.0f;
-  return (cm < BLIND_ZONE_CM) ? -1.0f : cm;
-}
-
-// Median of 5 pings, 60 ms apart, to reject the occasional bad echo.
-float readDistanceCm() {
-  float r[5];
-  int n = 0;
-  for (int i = 0; i < 5; i++) {
-    float d = readDistanceOnceCm();
-    if (d > 0) r[n++] = d;
-    delay(60);
-  }
-  if (n == 0) return -1.0f;
-  for (int i = 1; i < n; i++) {                         // insertion sort
-    float k = r[i];
-    int j = i - 1;
-    while (j >= 0 && r[j] > k) { r[j + 1] = r[j]; j--; }
-    r[j + 1] = k;
-  }
-  return r[n / 2];
-}
-
-// ---- Battery and solar ---------------------------------------------------
-// Average 16 calibrated ADC readings, then undo the 2:1 divider.
-float readDividerVolts(int pin) {
-  uint32_t sumMv = 0;
-  for (int i = 0; i < 16; i++) {
-    sumMv += analogReadMilliVolts(pin);
+// Wait until the switch has been open for 50 ms. Returns false if it's still
+// closed after timeoutMs (bucket resting on the reed switch).
+bool waitForRainRelease(uint32_t timeoutMs) {
+  unsigned long t0 = millis(), highSince = 0;
+  bool high = false;
+  while (millis() - t0 < timeoutMs) {
+    if (digitalRead(RAIN_PIN) == HIGH) {
+      if (!high) { high = true; highSince = millis(); }
+      else if (millis() - highSince >= 50) return true;
+    } else {
+      high = false;
+    }
     delay(2);
   }
-  return (sumMv / 16.0f) * 2.0f / 1000.0f;
+  return false;
 }
 
-// 18650 resting voltage -> approximate charge left. It reads high while
-// charging and low under load, which is fine for a status display.
+// ---- Battery and solar ----------------------------------------------------------
+// 32 calibrated ADC readings, drop the 8 lowest and 8 highest, average the
+// middle 16, undo the 2:1 divider. The first conversion after a pin switch is
+// discarded because it can carry charge from the previous pin.
+float readDividerVolts(int pin) {
+  const int N = 32, TRIM = 8;
+  uint32_t mv[N];
+  analogReadMilliVolts(pin);
+  for (int i = 0; i < N; i++) {
+    mv[i] = analogReadMilliVolts(pin);
+    delayMicroseconds(500);
+  }
+  for (int i = 1; i < N; i++) {
+    uint32_t k = mv[i];
+    int j = i - 1;
+    while (j >= 0 && mv[j] > k) { mv[j + 1] = mv[j]; j--; }
+    mv[j + 1] = k;
+  }
+  uint32_t sum = 0;
+  for (int i = TRIM; i < N - TRIM; i++) sum += mv[i];
+  return (sum / float(N - 2 * TRIM)) * 2.0f / 1000.0f;
+}
+
+// 18650 resting voltage -> approximate charge left.
 const float BATT_V[]   = {3.00f, 3.45f, 3.68f, 3.74f, 3.77f, 3.79f, 3.82f, 3.87f, 3.92f, 3.98f, 4.06f, 4.20f};
 const int   BATT_PCT[] = {0,     5,     10,    20,    30,    40,    50,    60,    70,    80,    90,    100};
 const int   BATT_N     = sizeof(BATT_PCT) / sizeof(BATT_PCT[0]);
@@ -122,46 +177,196 @@ int batteryPercent(float v) {
   return 100;
 }
 
-// ---- Readings and status display -----------------------------------------
-float distCm = -1.0f;
-float battV  = 0.0f;
-float solarV = 0.0f;
-bool charging = false;
-
-void takeReadings() {
-  distCm = readDistanceCm();
-  battV  = readDividerVolts(BATT_PIN);
-  solarV = SOLAR_SENSE_WIRED ? readDividerVolts(SOLAR_PIN) : 0.0f;
-  charging = SOLAR_SENSE_WIRED && solarV >= PANEL_ON_V && battV < BATT_FULL_V;
-
-  uint32_t tips = rainTipCount;
-  if (distCm < 0) Serial.print("Dist: no echo | ");
-  else            Serial.printf("Dist: %.1f cm | ", distCm);
-  Serial.printf("Batt: %.2f V (%d%%) | Solar: %.2f V%s | Rain: %.1f mm (%lu tips)\n",
-                battV, batteryPercent(battV), solarV, charging ? " charging" : "",
-                tips * MM_PER_TIP, (unsigned long)tips);
+// Read the dividers first, while the radio and the ultrasonic sensor are idle.
+// alpha sets how fast the smoothed battery voltage follows a new reading.
+void readPower(float alpha) {
+  float v = readDividerVolts(BATT_PIN);
+  rtcBattSmoothV = (rtcBattSmoothV <= 0.0f) ? v : rtcBattSmoothV + alpha * (v - rtcBattSmoothV);
+  rd.battV = rtcBattSmoothV;
+  rd.solarV = readDividerVolts(SOLAR_PIN);
+  rd.charging = rd.solarV >= PANEL_ON_V && rd.battV < BATT_FULL_V;
 }
 
+// ---- Ultrasonic and tank level ------------------------------------------------------
+enum Ping { PING_OK, PING_TOO_CLOSE, PING_NONE };
+
+Ping pingOnce(float &cm) {
+  digitalWrite(TRIG_PIN, LOW);
+  delayMicroseconds(5);
+  digitalWrite(TRIG_PIN, HIGH);
+  delayMicroseconds(20);                                // JSN-SR04T needs a 20 us trigger
+  digitalWrite(TRIG_PIN, LOW);
+  unsigned long us = pulseIn(ECHO_PIN, HIGH, 60000UL);
+  if (us == 0) return PING_NONE;
+  cm = us * SOUND_CM_PER_US / 2.0f;
+  if (cm < BLIND_ZONE_CM) return PING_TOO_CLOSE;
+  if (cm > MAX_VALID_CM) return PING_NONE;
+  return PING_OK;
+}
+
+int levelPercentFromDistance(float cm) {
+  float waterCm = SENSOR_TO_BOTTOM_CM - cm;
+  int pct = (int)lroundf(waterCm / FULL_DEPTH_CM * 100.0f);
+  return constrain(pct, 0, 100);
+}
+
+// 5 pings, 60 ms apart. Median of the good ones, with the blind-zone and
+// no-echo rules applied.
+void readLevel() {
+  float good[5];
+  int nGood = 0, nClose = 0;
+  for (int i = 0; i < 5; i++) {
+    float cm;
+    Ping p = pingOnce(cm);
+    if (p == PING_OK) good[nGood++] = cm;
+    else if (p == PING_TOO_CLOSE) nClose++;
+    delay(60);
+  }
+
+  if (nGood > 0 && nGood >= nClose) {
+    for (int i = 1; i < nGood; i++) {
+      float k = good[i];
+      int j = i - 1;
+      while (j >= 0 && good[j] > k) { good[j + 1] = good[j]; j--; }
+      good[j + 1] = k;
+    }
+    rd.distCm = good[nGood / 2];
+    rd.level = LEVEL_OK;
+    rd.levelPct = levelPercentFromDistance(rd.distCm);
+    rtcLastGoodCm = rd.distCm;
+    rtcLevelFull = (rd.levelPct >= 100);
+    return;
+  }
+
+  rd.distCm = -1.0f;
+  bool wasNearFull = rtcLevelFull || (rtcLastGoodCm > 0.0f && rtcLastGoodCm <= NEAR_FULL_CM);
+  if (nClose > 0 || wasNearFull) {
+    // Water is in the blind zone: too close to measure, so the tank is full.
+    rd.level = LEVEL_FULL;
+    rd.levelPct = 100;
+    rtcLevelFull = true;
+  } else {
+    // No echo and the water wasn't near the top: sensor or wiring fault.
+    rd.level = LEVEL_ERROR;
+    rd.levelPct = -1;
+  }
+}
+
+void takeReadings(float battAlpha) {
+  readPower(battAlpha);
+  readLevel();
+  Serial.printf("Level: %s %d%% (%.1f cm) | Batt: %.3f V (%d%%) | Solar: %.2f V%s | Rain pending: %lu tips\n",
+                rd.level == LEVEL_OK ? "ok" : rd.level == LEVEL_FULL ? "full" : "error",
+                rd.levelPct, rd.distCm, rd.battV, batteryPercent(rd.battV), rd.solarV,
+                rd.charging ? " charging" : "", (unsigned long)rtcTipsPending);
+}
+
+// ---- ESP-NOW ----------------------------------------------------------------
+volatile bool sendDone = false;
+volatile bool sendOk = false;
+
+// Arduino-ESP32 2.x signature (the official PlatformIO espressif32 platform).
+void onSent(const uint8_t *mac, esp_now_send_status_t status) {
+  sendOk = (status == ESP_NOW_SEND_SUCCESS);
+  sendDone = true;
+}
+
+void startEspNow(uint8_t ch) {
+  esp_now_deinit();
+  esp_wifi_set_channel(ch, WIFI_SECOND_CHAN_NONE);
+  esp_now_init();
+  esp_now_register_send_cb(onSent);
+  esp_now_peer_info_t peer = {};
+  memcpy(peer.peer_addr, crowPanelMac, 6);
+  peer.channel = ch;
+  peer.encrypt = false;
+  esp_now_add_peer(&peer);
+}
+
+// Find the router's current channel without joining the network.
+int findRouterChannel() {
+  int n = WiFi.scanNetworks();
+  int ch = -1;
+  for (int i = 0; i < n; i++) {
+    if (WiFi.SSID(i) == WIFI_SSID) { ch = WiFi.channel(i); break; }
+  }
+  WiFi.scanDelete();
+  return ch;
+}
+
+bool sendBuffer(const char *buf, size_t len) {
+  sendDone = false;
+  if (esp_now_send(crowPanelMac, (const uint8_t *)buf, len) != ESP_OK) return false;
+  unsigned long t0 = millis();
+  while (!sendDone && millis() - t0 < 200) delay(1);  // wait for the CrowPanel's ACK
+  return sendDone && sendOk;
+}
+
+// Send the current readings. On failure, rescan for the router's channel once
+// and retry. Rain tips are cleared only after the CrowPanel acks them.
+void sendReport() {
+  uint32_t tips = rtcTipsPending;
+
+  StaticJsonDocument<256> doc;  // ESP-NOW payloads max out at 250 bytes
+  doc["seq"] = rtcSeq;
+  // serialized() keeps floats at fixed decimals (0.28, not 0.280000001).
+  doc["distance"] = rd.distCm < 0 ? serialized(String("-1")) : serialized(String(rd.distCm, 1));
+  doc["level_pct"] = rd.levelPct;
+  doc["level"] = rd.level == LEVEL_OK ? "ok" : rd.level == LEVEL_FULL ? "full" : "error";
+  doc["battery"] = batteryPercent(rd.battV);
+  doc["batt_v"] = serialized(String(rd.battV, 2));
+  doc["charging"] = rd.charging;
+  doc["solar_v"] = serialized(String(rd.solarV, 2));
+  doc["rain"] = tips;  // tips since the last acknowledged report
+  char buf[250];
+  size_t len = serializeJson(doc, buf, sizeof(buf));
+
+  WiFi.mode(WIFI_STA);  // radio on, but never connects to the router
+  WiFi.disconnect();
+  startEspNow(rtcChannel);
+  bool ok = sendBuffer(buf, len);
+  if (!ok) {
+    int ch = findRouterChannel();
+    if (ch > 0) rtcChannel = ch;
+    startEspNow(rtcChannel);  // the scan moves the radio, so always reset the channel
+    ok = sendBuffer(buf, len);
+  }
+  esp_now_deinit();
+  WiFi.mode(WIFI_OFF);
+
+  rtcLinkOk = ok;
+  if (ok) rtcTipsPending -= tips;  // keep tips that arrived during the send
+  rtcSeq++;
+  Serial.printf("Sent %s on channel %u: %s\n", ok ? "OK" : "FAILED", rtcChannel, buf);
+}
+
+// ---- Status display -----------------------------------------------------------
 // 128 x 64 px. Size-1 text is 6 x 8 px per character, size 2 is 12 x 16.
 void drawStatus(bool blinkOn) {
   display.clearDisplay();
   display.setTextColor(SSD1306_WHITE);
 
-  display.setTextSize(1); display.setCursor(0, 4);  display.print("Dist");
+  display.setTextSize(1); display.setCursor(0, 4); display.print("Tank");
   display.setTextSize(2); display.setCursor(34, 0);
-  if (distCm < 0) display.print("no echo");
-  else            display.printf("%.1fcm", distCm);
+  if (rd.level == LEVEL_ERROR) {
+    display.print("no echo");
+  } else {
+    display.printf("%d%%", rd.levelPct);
+    display.setTextSize(1); display.setCursor(94, 4);
+    if (rd.level == LEVEL_FULL) display.print("full");
+    else                        display.printf("%.0fcm", rd.distCm);
+  }
 
   display.setTextSize(1); display.setCursor(0, 26); display.print("Batt");
-  if (!charging || blinkOn) {                          // the value flashes while charging
+  if (!rd.charging || blinkOn) {                       // the value flashes while charging
     display.setTextSize(2); display.setCursor(34, 22);
-    display.printf("%d%%", batteryPercent(battV));
+    display.printf("%d%%", batteryPercent(rd.battV));
     display.setTextSize(1); display.setCursor(94, 26);
-    display.printf("%.2fV", battV);
+    display.printf("%.2fV", rd.battV);
   }
 
   display.setTextSize(1); display.setCursor(0, 44); display.print("WiFi");
-  const char *wifi = linkName ? linkName : "None";
+  const char *wifi = rtcLinkOk ? WIFI_SSID : "None";
   if (strlen(wifi) <= 15) display.setCursor(34, 44);   // fits beside the label
   else                    display.setCursor(0, 56);    // long names get their own line
   display.print(wifi);
@@ -169,40 +374,104 @@ void drawStatus(bool blinkOn) {
   display.display();
 }
 
+// 60 seconds of status screen. One report right away so the WiFi line is
+// current, new readings every 5 s, redraw every 500 ms so Batt can flash.
+void runDisplaySession() {
+  Wire.begin(21, 22);  // D21 = SDA, D22 = SCL
+  bool oled = display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
+  if (!oled) Serial.println("SSD1306 not found at 0x3C - check wiring");
+  if (oled) display.ssd1306_command(SSD1306_DISPLAYON);
+
+  takeReadings(1.0f);  // a fresh battery reading, not blended with the last one
+  sendReport();
+  rtcNextReportUs = nowUs() + (int64_t)REPORT_INTERVAL_MIN * 60 * 1000000LL;
+
+  unsigned long start = millis(), lastRead = millis(), lastBlink = 0;
+  bool blinkOn = true;
+  while (millis() - start < DISPLAY_ON_MS) {
+    serviceRainGauge();
+    if (millis() - lastRead >= DISPLAY_READ_MS) {
+      lastRead = millis();
+      takeReadings(0.2f);
+    }
+    if (oled && millis() - lastBlink >= DISPLAY_BLINK_MS) {
+      lastBlink = millis();
+      blinkOn = !blinkOn;
+      drawStatus(blinkOn);
+    }
+    delay(5);
+  }
+
+  if (oled) {
+    display.clearDisplay();
+    display.display();
+    display.ssd1306_command(SSD1306_DISPLAYOFF);  // stays powered, draws microamps
+  }
+}
+
+// ---- Deep sleep -----------------------------------------------------------------
+void goToSleep() {
+  int64_t waitUs = rtcNextReportUs - nowUs();
+  if (waitUs < 1000000LL) waitUs = 1000000LL;
+  esp_sleep_enable_timer_wakeup((uint64_t)waitUs);
+
+  // Rain: wake on LOW. If the switch is stuck closed, skip it this time, or it
+  // would wake the board over and over. The next timer wake checks again.
+  if (waitForRainRelease(2000)) {
+    esp_sleep_enable_ext0_wakeup((gpio_num_t)RAIN_PIN, 0);
+  } else {
+    Serial.println("Rain switch stuck closed; rain wake off until next report");
+  }
+
+  // BOOT button: wake on LOW, with the RTC pull-up holding it HIGH meanwhile.
+  esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
+  rtc_gpio_pullup_en((gpio_num_t)BOOT_PIN);
+  rtc_gpio_pulldown_dis((gpio_num_t)BOOT_PIN);
+  esp_sleep_enable_ext1_wakeup(1ULL << BOOT_PIN, ESP_EXT1_WAKEUP_ALL_LOW);
+
+  Serial.printf("Sleeping %lld s\n", waitUs / 1000000LL);
+  Serial.flush();
+  esp_deep_sleep_start();
+}
+
+// ---- Main -------------------------------------------------------------------------
 void setup() {
   Serial.begin(115200);
+
+  esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
+  // Return the wake pins from the RTC domain to normal GPIO use.
+  rtc_gpio_deinit((gpio_num_t)RAIN_PIN);
+  rtc_gpio_deinit((gpio_num_t)BOOT_PIN);
 
   pinMode(TRIG_PIN, OUTPUT);
   digitalWrite(TRIG_PIN, LOW);
   pinMode(ECHO_PIN, INPUT);
   pinMode(RAIN_PIN, INPUT_PULLUP);  // external 10k does the real work
+  pinMode(BOOT_PIN, INPUT_PULLUP);
+
+  if (cause == ESP_SLEEP_WAKEUP_EXT0) {
+    // Rain tip: count it and go straight back to sleep. No readings, no radio.
+    rtcTipsPending++;
+    goToSleep();
+  }
+
   attachInterrupt(digitalPinToInterrupt(RAIN_PIN), handleRainTip, FALLING);
 
-  Wire.begin(21, 22);               // D21 = SDA, D22 = SCL
-  if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
-    Serial.println("SSD1306 not found at 0x3C - check wiring");
+  if (cause == ESP_SLEEP_WAKEUP_TIMER) {
+    takeReadings(0.3f);
+    sendReport();
+    rtcNextReportUs = nowUs() + (int64_t)REPORT_INTERVAL_MIN * 60 * 1000000LL;
+  } else {
+    // BOOT button, power-up or EN: show the status screen.
+    Serial.println(cause == ESP_SLEEP_WAKEUP_EXT1 ? "BOOT wake" : "Power-up");
+    // Wait for BOOT to be released so it doesn't wake the board again.
+    unsigned long t0 = millis();
+    while (digitalRead(BOOT_PIN) == LOW && millis() - t0 < 5000) delay(10);
+    runDisplaySession();
   }
-  display.clearDisplay();
-  display.setTextSize(1);
-  display.setTextColor(SSD1306_WHITE);
-  display.setCursor(0, 0);
-  display.println("Cistern node");
-  display.display();
+
+  detachInterrupt(digitalPinToInterrupt(RAIN_PIN));
+  goToSleep();
 }
 
-void loop() {
-  serviceRainGauge();
-
-  static unsigned long lastRead = 0, lastBlink = 0;
-  static bool blinkOn = true;
-  if (millis() - lastRead >= 1000) {
-    lastRead = millis();
-    takeReadings();
-  }
-  if (millis() - lastBlink >= 500) {
-    lastBlink = millis();
-    blinkOn = !blinkOn;
-    drawStatus(blinkOn);
-  }
-  delay(5);
-}
+void loop() {}  // never reached: setup() always ends in deep sleep

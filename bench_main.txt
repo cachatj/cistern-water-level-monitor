@@ -11,11 +11,11 @@ Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
 const int TRIG_PIN  = 5;   // D5
 const int ECHO_PIN  = 18;  // D18, via 1k / (2.2k || 22k) divider
 const int RAIN_PIN  = 27;  // D27, 10k pull-up to 3V3
-const int BATT_PIN  = 34;  // D34, 100k / 100k divider (input-only pin)
+const int BATT_PIN  = 34;  // D34, 100k / 100k divider from B+ (input-only pin)
 const int SOLAR_PIN = 35;  // D35, 100k / 100k divider from TP4056 IN+ (input-only pin)
 
-// D35 gets wired in Phase 03. Until then it floats and reads garbage, so leave this false.
-const bool SOLAR_SENSE_WIRED = false;
+// D35 gets wired in Phase 03.
+const bool SOLAR_SENSE_WIRED = true;
 
 const float MM_PER_TIP      = 0.3f;     // MISOL spec; calibrate with a measured pour
 const float SOUND_CM_PER_US = 0.0343f;  // speed of sound at ~20 C; calibrate at install
@@ -94,14 +94,32 @@ float readDistanceCm() {
 }
 
 // ---- Battery and solar ---------------------------------------------------
-// Average 16 calibrated ADC readings, then undo the 2:1 divider.
+// Take 32 calibrated ADC readings, drop the 8 lowest and 8 highest, average
+// the middle 16, then undo the 2:1 divider. The first conversion after
+// switching pins is discarded because it can carry charge from the last pin.
 float readDividerVolts(int pin) {
-  uint32_t sumMv = 0;
-  for (int i = 0; i < 16; i++) {
-    sumMv += analogReadMilliVolts(pin);
-    delay(2);
+  const int N = 32, TRIM = 8;
+  uint32_t mv[N];
+  analogReadMilliVolts(pin);
+  for (int i = 0; i < N; i++) {
+    mv[i] = analogReadMilliVolts(pin);
+    delayMicroseconds(500);
   }
-  return (sumMv / 16.0f) * 2.0f / 1000.0f;
+  for (int i = 1; i < N; i++) {                         // insertion sort
+    uint32_t k = mv[i];
+    int j = i - 1;
+    while (j >= 0 && mv[j] > k) { mv[j + 1] = mv[j]; j--; }
+    mv[j + 1] = k;
+  }
+  uint32_t sum = 0;
+  for (int i = TRIM; i < N - TRIM; i++) sum += mv[i];
+  return (sum / float(N - 2 * TRIM)) * 2.0f / 1000.0f;
+}
+
+// Exponential moving average so the display doesn't jump between readings.
+// A larger alpha follows changes faster, a smaller one smooths more.
+float smooth(float prev, float now, float alpha) {
+  return (prev <= 0.0f) ? now : prev + alpha * (now - prev);
 }
 
 // 18650 resting voltage -> approximate charge left. It reads high while
@@ -129,16 +147,19 @@ float solarV = 0.0f;
 bool charging = false;
 
 void takeReadings() {
-  distCm = readDistanceCm();
-  battV  = readDividerVolts(BATT_PIN);
+  // Read the dividers first, while the sensor is idle. The ultrasonic pings
+  // draw current bursts that make the battery and 5 V rail sag briefly.
+  float rawBatt = readDividerVolts(BATT_PIN);
+  battV  = smooth(battV, rawBatt, 0.2f);
   solarV = SOLAR_SENSE_WIRED ? readDividerVolts(SOLAR_PIN) : 0.0f;
+  distCm = readDistanceCm();
   charging = SOLAR_SENSE_WIRED && solarV >= PANEL_ON_V && battV < BATT_FULL_V;
 
   uint32_t tips = rainTipCount;
   if (distCm < 0) Serial.print("Dist: no echo | ");
   else            Serial.printf("Dist: %.1f cm | ", distCm);
-  Serial.printf("Batt: %.2f V (%d%%) | Solar: %.2f V%s | Rain: %.1f mm (%lu tips)\n",
-                battV, batteryPercent(battV), solarV, charging ? " charging" : "",
+  Serial.printf("Batt: %.3f V raw, %.3f V smoothed (%d%%) | Solar: %.2f V%s | Rain: %.1f mm (%lu tips)\n",
+                rawBatt, battV, batteryPercent(battV), solarV, charging ? " charging" : "",
                 tips * MM_PER_TIP, (unsigned long)tips);
 }
 

@@ -673,6 +673,7 @@ To be designed in detail after Phase 04. The agreed behavior:
 *   **Dist line:** Median-of-5 distance in cm, or `no echo`.
 *   **Batt line:** Battery % from the 18650 resting-voltage table below, interpolated between points, with the voltage in small text.
     *   It is an estimate. It reads high while charging and low during a send.
+    *   The battery divider is 100 kΩ / 100 kΩ with no filter capacitor, so single ADC readings are noisy (the bench showed ±10% swings). Read the battery and solar dividers first after waking, before the ultrasonic pings and the ESP-NOW send, using the trimmed-mean `readDividerVolts()` from the bench code. Keep a smoothed battery voltage in `RTC_DATA_ATTR` across wakes, so the reported % doesn't jump from one report to the next.
 
     | Volts | 3.00 | 3.45 | 3.68 | 3.74 | 3.77 | 3.79 | 3.82 | 3.87 | 3.92 | 3.98 | 4.06 | 4.20 |
     |---|---|---|---|---|---|---|---|---|---|---|---|---|
