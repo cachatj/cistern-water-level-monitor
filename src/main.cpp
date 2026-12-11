@@ -1,10 +1,13 @@
 // Cistern outdoor node: field firmware (Phase 05).
 //
 // Sleeps most of the time. Wakes on:
-//   * timer (every REPORT_INTERVAL_MIN): read battery, solar, tank level, send to the CrowPanel over ESP-NOW
+//   * timer (every 15 min, or as set on the admin page): read battery, solar, tank level, send to the CrowPanel over ESP-NOW
 //   * rain gauge tip (D27 LOW, ext0): count it, go straight back to sleep
 //   * BOOT button (GPIO 0 LOW, ext1) or power-up: show the OLED status screen for 60 s, then sleep
-// The node never joins Wi-Fi. The bench sketch lives in bench_main.txt.
+// After each report the CrowPanel replies with settings from its admin page
+// (sensor gap, report interval) and, when one is queued, a firmware update.
+// Updates arrive over ESP-NOW too, so the node never joins Wi-Fi. The bench
+// sketch lives in bench_main.txt.
 
 #include <Arduino.h>
 #include <Wire.h>
@@ -17,6 +20,8 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 #include <ArduinoJson.h>
+#include <Preferences.h>
+#include "node_ota.h"
 #include "secrets.h"
 
 // ---- Pins (board labels in comments) --------------------------------------
@@ -27,28 +32,23 @@ const int BATT_PIN  = 34;  // D34, 100k / 100k divider from B+ (input-only pin)
 const int SOLAR_PIN = 35;  // D35, 100k / 100k divider from TP4056 IN+ (input-only pin)
 const int BOOT_PIN  = 0;   // BOOT button, RTC pin (ext1 wake)
 
-// ---- Tank geometry (measure at install) ------------------------------------
+// ---- Tank geometry ------------------------------------------------------------
 // Water is FULL_DEPTH_CM deep when the tank is full. The sensor face sits
-// SENSOR_ABOVE_FULL_CM above that full-water line (under 20 cm per the install).
-// Measure that gap and update it: every percentage depends on it.
-const float FULL_DEPTH_CM        = 134.0f;  // 53 in, bottom to full-water line
-const float SENSOR_ABOVE_FULL_CM = 15.0f;   // PLACEHOLDER: sensor face to full-water line
-const float SENSOR_TO_BOTTOM_CM  = FULL_DEPTH_CM + SENSOR_ABOVE_FULL_CM;
+// gapCm() above that full-water line: about 25-30 cm at this install. The gap
+// is set on the CrowPanel admin page; DEFAULT_GAP_CM applies until it arrives.
+const float FULL_DEPTH_CM  = 134.0f;  // 53 in, bottom to full-water line
+const float DEFAULT_GAP_CM = 27.5f;
 
 // The JSN-SR04T can't see closer than this. Closer readings mean the water is
-// at or above the full line, so they count as 100%.
+// above the full line (overflow), so they count as 100%.
 const float BLIND_ZONE_CM = 20.0f;
-// No echo counts as full only if the last good reading was this close, i.e.
-// the water rose into the blind zone. Otherwise it's reported as a sensor error.
-const float NEAR_FULL_CM  = 35.0f;
-// Anything farther than the tank bottom plus a margin is a stray echo.
-const float MAX_VALID_CM  = SENSOR_TO_BOTTOM_CM + 30.0f;
 
 const float MM_PER_TIP      = 0.3f;     // MISOL spec; calibrate with a measured pour
 const float SOUND_CM_PER_US = 0.0343f;  // speed of sound at ~20 C; calibrate at install
 
 // ---- Timing -----------------------------------------------------------------
-const uint32_t REPORT_INTERVAL_MIN = 15;
+const uint16_t DEFAULT_INTERVAL_MIN = 15;
+const uint32_t REPLY_WAIT_MS        = 300;  // CrowPanel replies right after its ACK
 const uint32_t DISPLAY_ON_MS       = 60000;
 const uint32_t DISPLAY_READ_MS     = 5000;
 const uint32_t DISPLAY_BLINK_MS    = 500;
@@ -67,6 +67,22 @@ RTC_DATA_ATTR float    rtcLastGoodCm   = -1.0f; // last real echo, for the no-ec
 RTC_DATA_ATTR bool     rtcLevelFull    = false; // last report was full
 RTC_DATA_ATTR bool     rtcLinkOk       = false; // CrowPanel acked the last packet
 RTC_DATA_ATTR int64_t  rtcNextReportUs = 0;     // when the next timer report is due
+// Settings from the CrowPanel (also saved in NVS so they survive power loss)
+RTC_DATA_ATTR bool     rtcCfgLoaded    = false;
+RTC_DATA_ATTR float    rtcGapCm        = DEFAULT_GAP_CM;
+RTC_DATA_ATTR uint16_t rtcIntervalMin  = DEFAULT_INTERVAL_MIN;
+RTC_DATA_ATTR uint32_t rtcCfgVer       = 0;
+RTC_DATA_ATTR char     rtcFw[9]        = "";    // first 8 chars of this firmware's md5
+RTC_DATA_ATTR char     rtcOtaResult[24] = "";   // last update failure, sent once
+
+float gapCm()            { return rtcGapCm; }
+float sensorToBottomCm() { return FULL_DEPTH_CM + rtcGapCm; }
+// No echo counts as full only if the last good reading was within 10 cm of
+// the full line, i.e. the water was right at the top.
+float nearFullCm()       { return rtcGapCm + 10.0f; }
+// Anything farther than the tank bottom plus a margin is a stray echo.
+float maxValidCm()       { return sensorToBottomCm() + 30.0f; }
+int64_t intervalUs()     { return (int64_t)rtcIntervalMin * 60 * 1000000LL; }
 
 // ---- Readings ---------------------------------------------------------------
 enum LevelState { LEVEL_OK, LEVEL_FULL, LEVEL_ERROR };
@@ -200,12 +216,12 @@ Ping pingOnce(float &cm) {
   if (us == 0) return PING_NONE;
   cm = us * SOUND_CM_PER_US / 2.0f;
   if (cm < BLIND_ZONE_CM) return PING_TOO_CLOSE;
-  if (cm > MAX_VALID_CM) return PING_NONE;
+  if (cm > maxValidCm()) return PING_NONE;
   return PING_OK;
 }
 
 int levelPercentFromDistance(float cm) {
-  float waterCm = SENSOR_TO_BOTTOM_CM - cm;
+  float waterCm = sensorToBottomCm() - cm;
   int pct = (int)lroundf(waterCm / FULL_DEPTH_CM * 100.0f);
   return constrain(pct, 0, 100);
 }
@@ -239,7 +255,7 @@ void readLevel() {
   }
 
   rd.distCm = -1.0f;
-  bool wasNearFull = rtcLevelFull || (rtcLastGoodCm > 0.0f && rtcLastGoodCm <= NEAR_FULL_CM);
+  bool wasNearFull = rtcLevelFull || (rtcLastGoodCm > 0.0f && rtcLastGoodCm <= nearFullCm());
   if (nClose > 0 || wasNearFull) {
     // Water is in the blind zone: too close to measure, so the tank is full.
     rd.level = LEVEL_FULL;
@@ -271,11 +287,26 @@ void onSent(const uint8_t *mac, esp_now_send_status_t status) {
   sendDone = true;
 }
 
+// The CrowPanel's reply: {"cv":N,"gap":27.5,"int":15[,"cmd":"update","size":N,"md5":...]}
+// Firmware chunks ('C') and aborts ('E') go to the OTA code.
+char replyBuf[251];
+volatile bool replyReady = false;
+
+void onRecv(const uint8_t *mac, const uint8_t *data, int len) {
+  if (len <= 0 || len > 250 || memcmp(mac, crowPanelMac, 6) != 0) return;
+  if (data[0] == 'C' || data[0] == 'E') { otaHandleRecv(data, len); return; }
+  if (replyReady || data[0] != '{') return;
+  memcpy(replyBuf, data, len);
+  replyBuf[len] = '\0';
+  replyReady = true;
+}
+
 void startEspNow(uint8_t ch) {
   esp_now_deinit();
   esp_wifi_set_channel(ch, WIFI_SECOND_CHAN_NONE);
   esp_now_init();
   esp_now_register_send_cb(onSent);
+  esp_now_register_recv_cb(onRecv);
   esp_now_peer_info_t peer = {};
   memcpy(peer.peer_addr, crowPanelMac, 6);
   peer.channel = ch;
@@ -302,6 +333,63 @@ bool sendBuffer(const char *buf, size_t len) {
   return sendDone && sendOk;
 }
 
+// ---- Settings and updates from the CrowPanel ---------------------------------------
+void loadConfig() {
+  if (rtcCfgLoaded) return;
+  Preferences p;
+  p.begin("node", true);
+  rtcGapCm = p.getFloat("gap", DEFAULT_GAP_CM);
+  rtcIntervalMin = p.getUShort("int", DEFAULT_INTERVAL_MIN);
+  rtcCfgVer = p.getUInt("cv", 0);
+  p.end();
+  strlcpy(rtcFw, ESP.getSketchMD5().substring(0, 8).c_str(), sizeof(rtcFw));
+  rtcCfgLoaded = true;
+  Serial.printf("Config v%lu: gap %.1f cm, every %u min, fw %s (built %s %s)\n",
+                (unsigned long)rtcCfgVer, rtcGapCm, rtcIntervalMin, rtcFw, __DATE__, __TIME__);
+}
+
+void showOledMessage(const char *line1, const char *line2);
+bool oledActive = false;
+
+// Apply the CrowPanel's reply. Returns the firmware size when an update is
+// wanted (0 otherwise), with its md5 in md5Out.
+uint32_t applyReply(String &md5Out) {
+  StaticJsonDocument<384> doc;
+  if (deserializeJson(doc, replyBuf)) return 0;
+  uint32_t cv = doc["cv"] | 0;
+  if (cv && cv != rtcCfgVer) {
+    float gap = doc["gap"] | rtcGapCm;
+    int interval = doc["int"] | (int)rtcIntervalMin;
+    if (gap >= 0 && gap <= 80 && interval >= 1 && interval <= 240) {
+      rtcGapCm = gap;
+      rtcIntervalMin = interval;
+      rtcCfgVer = cv;
+      Preferences p;
+      p.begin("node", false);
+      p.putFloat("gap", rtcGapCm);
+      p.putUShort("int", rtcIntervalMin);
+      p.putUInt("cv", rtcCfgVer);
+      p.end();
+      Serial.printf("New config v%lu: gap %.1f cm, every %u min\n", (unsigned long)cv, gap, interval);
+    }
+  }
+  const char *cmd = doc["cmd"] | "";
+  const char *md5 = doc["md5"] | "";
+  uint32_t size = doc["size"] | 0;
+  if (strcmp(cmd, "update") == 0 && size > 0 && strlen(md5) == 32 && !ESP.getSketchMD5().equalsIgnoreCase(md5)) {
+    md5Out = md5;
+    return size;
+  }
+  return 0;
+}
+
+void otaProgress(int pct) {
+  if (!oledActive) return;
+  char line[12];
+  snprintf(line, sizeof(line), "%d%%", pct);
+  showOledMessage("Updating", line);
+}
+
 // Send the current readings. On failure, rescan for the router's channel once
 // and retry. Rain tips are cleared only after the CrowPanel acks them.
 void sendReport() {
@@ -318,11 +406,15 @@ void sendReport() {
   doc["charging"] = rd.charging;
   doc["solar_v"] = serialized(String(rd.solarV, 2));
   doc["rain"] = tips;  // tips since the last acknowledged report
+  doc["fw"] = rtcFw;
+  doc["cv"] = rtcCfgVer;
+  if (rtcOtaResult[0]) doc["ota"] = rtcOtaResult;
   char buf[250];
   size_t len = serializeJson(doc, buf, sizeof(buf));
 
   WiFi.mode(WIFI_STA);  // radio on, but never connects to the router
   WiFi.disconnect();
+  replyReady = false;
   startEspNow(rtcChannel);
   bool ok = sendBuffer(buf, len);
   if (!ok) {
@@ -331,16 +423,46 @@ void sendReport() {
     startEspNow(rtcChannel);  // the scan moves the radio, so always reset the channel
     ok = sendBuffer(buf, len);
   }
-  esp_now_deinit();
-  WiFi.mode(WIFI_OFF);
+  if (ok) {
+    unsigned long t0 = millis();
+    while (!replyReady && millis() - t0 < REPLY_WAIT_MS) delay(2);
+  }
 
   rtcLinkOk = ok;
-  if (ok) rtcTipsPending -= tips;  // keep tips that arrived during the send
+  if (ok) {
+    rtcTipsPending -= tips;  // keep tips that arrived during the send
+    rtcOtaResult[0] = '\0';  // delivered
+  }
   rtcSeq++;
   Serial.printf("Sent %s on channel %u: %s\n", ok ? "OK" : "FAILED", rtcChannel, buf);
+
+  if (replyReady) {
+    Serial.printf("Reply: %s\n", replyBuf);
+    String md5;
+    uint32_t size = applyReply(md5);
+    if (size) {
+      // Still on the panel's channel with ESP-NOW running: pull the image now.
+      if (oledActive) showOledMessage("Updating", "0%");
+      String err = runEspNowUpdate(crowPanelMac, size, md5.c_str(), otaProgress);  // restarts on success
+      strlcpy(rtcOtaResult, err.c_str(), sizeof(rtcOtaResult));
+      Serial.printf("OTA failed: %s\n", err.c_str());
+      if (oledActive) showOledMessage("Update", "failed");
+    }
+  }
+  esp_now_deinit();
+  WiFi.mode(WIFI_OFF);
 }
 
 // ---- Status display -----------------------------------------------------------
+void showOledMessage(const char *line1, const char *line2) {
+  display.clearDisplay();
+  display.setTextColor(SSD1306_WHITE);
+  display.setTextSize(2);
+  display.setCursor(0, 8);  display.print(line1);
+  display.setCursor(0, 32); display.print(line2);
+  display.display();
+}
+
 // 128 x 64 px. Size-1 text is 6 x 8 px per character, size 2 is 12 x 16.
 void drawStatus(bool blinkOn) {
   display.clearDisplay();
@@ -381,10 +503,11 @@ void runDisplaySession() {
   bool oled = display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
   if (!oled) Serial.println("SSD1306 not found at 0x3C - check wiring");
   if (oled) display.ssd1306_command(SSD1306_DISPLAYON);
+  oledActive = oled;
 
   takeReadings(1.0f);  // a fresh battery reading, not blended with the last one
   sendReport();
-  rtcNextReportUs = nowUs() + (int64_t)REPORT_INTERVAL_MIN * 60 * 1000000LL;
+  rtcNextReportUs = nowUs() + intervalUs();
 
   unsigned long start = millis(), lastRead = millis(), lastBlink = 0;
   bool blinkOn = true;
@@ -456,11 +579,12 @@ void setup() {
   }
 
   attachInterrupt(digitalPinToInterrupt(RAIN_PIN), handleRainTip, FALLING);
+  loadConfig();  // NVS read on power-up only; RTC keeps it across sleeps
 
   if (cause == ESP_SLEEP_WAKEUP_TIMER) {
     takeReadings(0.3f);
     sendReport();
-    rtcNextReportUs = nowUs() + (int64_t)REPORT_INTERVAL_MIN * 60 * 1000000LL;
+    rtcNextReportUs = nowUs() + intervalUs();
   } else {
     // BOOT button, power-up or EN: show the status screen.
     Serial.println(cause == ESP_SLEEP_WAKEUP_EXT1 ? "BOOT wake" : "Power-up");
