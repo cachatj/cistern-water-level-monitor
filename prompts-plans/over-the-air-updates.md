@@ -1,5 +1,16 @@
 # OTA updates + CrowPanel admin panel
 
+> **Status (Dec 11, 2026): implemented and tested on hardware.** One change from this plan: node updates go **over ESP-NOW, not HTTP**.
+>
+> The router puts the node (192.168.251.x) and the CrowPanel (192.168.194.x) on different subnets and blocks traffic between them, so the node couldn't download `node.bin` over Wi-Fi. Now the CrowPanel's reply carries `"cmd":"update","size":N,"md5":...`. The node pulls the image in 240-byte chunks (`'R'` request, `'C'` chunk, `'E'` abort) and never joins Wi-Fi, so it no longer needs `WIFI_PASSWORD`.
+>
+> Other details that differ from the plan:
+> - The microSD pins were wrong: they're CS 10, SCK 39, MOSI 40, MISO 13, and GPIO 42 HIGH powers the slot.
+> - The CSV header needed `ensureCsvHeader()`.
+> - The pio `ota` env needs `${sysenv.CISTERN_ADMIN_PASS}`.
+>
+> For the current procedure, see [../how_to_update_OTA.md](../how_to_update_OTA.md). The rest of this file is the original plan, kept for reference.
+
 ## Context
 
 Today the only way to update either board is a USB cable, which won't be practical once the node is sealed in the box at the cistern. There's also no way to see the node's health or the logged history, other than the e-paper screen and the serial monitor.

@@ -7,7 +7,7 @@ A 0.96" OLED stays inside the outdoor box as a **status display**. You can check
 *   **Batt:** battery %. It flashes while the panel is charging the cells.
 *   **WiFi:** the network name when the CrowPanel is receiving the node's readings, or None when it isn't.
 
-**Current phase: Phase 01, USB-powered bench testing.**
+**Current phase: Phase 06, enclosure and install.** Phases 01–05 are done. The field firmware, admin page and OTA updates are in place. See [../README.md](../README.md) and [../how_to_update_OTA.md](../how_to_update_OTA.md).
 
 ## Parts Status
 
@@ -650,9 +650,14 @@ TP4056 OUT− reaches the board through the U3V16F5 GND pad and the 9H wire, so 
 
 ---
 
-## Phase 05: Field Firmware (Plan Next)
+## Phase 05: Field Firmware (Done)
 
-To be designed in detail after Phase 04. The agreed behavior:
+Implemented in `src/main.cpp` (Dec 2026), and current behavior is described in the README. Two changes from the list below:
+
+- The gap from the sensor face to the full-water line (27.5 cm) and the report interval are now set on the CrowPanel admin page.
+- No echo counts as full only within 10 cm of the full line.
+
+The agreed behavior:
 
 *   **Wake cycle:** Wake on a timer, take a median-of-5 distance reading and a battery reading, send them, then go back to deep sleep.
 *   **Rain wake:** D27 (GPIO 27, an RTC pin) wakes the board on LOW (`ext0`).
