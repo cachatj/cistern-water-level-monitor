@@ -684,7 +684,7 @@ The agreed behavior:
     |---|---|---|---|---|---|---|---|---|---|---|---|---|
     | % | 0 | 5 | 10 | 20 | 30 | 40 | 50 | 60 | 70 | 80 | 90 | 100 |
 
-    *   **Charging:** Panel voltage (D35 reading × 2) is at least **4.5 V** and the battery is below **4.15 V**. While charging, the Batt value flashes about once a second.
+    *   **Charging:** Panel voltage (D35 reading × 2) is at least **3.8 V** and above the battery voltage, and the battery is below **4.15 V**. (This was 4.5 V at first, but a charging TP4056 pulls the panel down to about 4.0 V.) While charging, the Batt value flashes about once a second.
 *   **WiFi line:** The node never joins Wi-Fi, so this line reports the link that matters: whether the readings are reaching the home network.
     *   It shows `WIFI_SSID` from `secrets.h` when the CrowPanel acknowledged the last ESP-NOW packet. The CrowPanel only listens on the router's channel while it is joined to that network.
     *   It shows `None` when the send failed, even after a rescan for the channel.

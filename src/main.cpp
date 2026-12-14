@@ -54,8 +54,12 @@ const uint32_t DISPLAY_READ_MS     = 5000;
 const uint32_t DISPLAY_BLINK_MS    = 500;
 
 // ---- Charging detection -----------------------------------------------------
-const float PANEL_ON_V  = 4.5f;   // panel producing
-const float BATT_FULL_V = 4.15f;  // cells close to full
+// While the TP4056 charges, it loads the panel down to just above the battery
+// voltage (e.g. 4.03 V panel / 3.93 V battery in sun), so a fixed 4.5 V cutoff
+// misses real charging. A dark panel reads ~0.3 V.
+const float PANEL_ON_V     = 3.8f;   // panel producing at all
+const float PANEL_ABOVE_V  = 0.05f;  // and above the battery, so current can flow
+const float BATT_FULL_V    = 4.15f;  // cells close to full
 
 // ---- State kept across deep sleep -------------------------------------------
 // RTC memory survives deep sleep but is cleared by power-up and by EN.
@@ -200,7 +204,7 @@ void readPower(float alpha) {
   rtcBattSmoothV = (rtcBattSmoothV <= 0.0f) ? v : rtcBattSmoothV + alpha * (v - rtcBattSmoothV);
   rd.battV = rtcBattSmoothV;
   rd.solarV = readDividerVolts(SOLAR_PIN);
-  rd.charging = rd.solarV >= PANEL_ON_V && rd.battV < BATT_FULL_V;
+  rd.charging = rd.solarV >= PANEL_ON_V && rd.solarV > rd.battV + PANEL_ABOVE_V && rd.battV < BATT_FULL_V;
 }
 
 // ---- Ultrasonic and tank level ------------------------------------------------------
@@ -314,17 +318,6 @@ void startEspNow(uint8_t ch) {
   esp_now_add_peer(&peer);
 }
 
-// Find the router's current channel without joining the network.
-int findRouterChannel() {
-  int n = WiFi.scanNetworks();
-  int ch = -1;
-  for (int i = 0; i < n; i++) {
-    if (WiFi.SSID(i) == WIFI_SSID) { ch = WiFi.channel(i); break; }
-  }
-  WiFi.scanDelete();
-  return ch;
-}
-
 bool sendBuffer(const char *buf, size_t len) {
   sendDone = false;
   if (esp_now_send(crowPanelMac, (const uint8_t *)buf, len) != ESP_OK) return false;
@@ -373,6 +366,13 @@ uint32_t applyReply(String &md5Out) {
       Serial.printf("New config v%lu: gap %.1f cm, every %u min\n", (unsigned long)cv, gap, interval);
     }
   }
+  // The CrowPanel's exact channel. A neighbouring channel can still get through
+  // (they overlap), but more weakly, so move to the exact one for the next report.
+  uint8_t ch = doc["ch"] | 0;
+  if (ch >= 1 && ch <= 13 && ch != rtcChannel) {
+    Serial.printf("CrowPanel is on channel %u, moving from %u\n", ch, rtcChannel);
+    rtcChannel = ch;
+  }
   const char *cmd = doc["cmd"] | "";
   const char *md5 = doc["md5"] | "";
   uint32_t size = doc["size"] | 0;
@@ -418,10 +418,18 @@ void sendReport() {
   startEspNow(rtcChannel);
   bool ok = sendBuffer(buf, len);
   if (!ok) {
-    int ch = findRouterChannel();
-    if (ch > 0) rtcChannel = ch;
-    startEspNow(rtcChannel);  // the scan moves the radio, so always reset the channel
-    ok = sendBuffer(buf, len);
+    // The CrowPanel follows its router's channel, which can change (new network,
+    // another access point). Try each channel until it ACKs, and remember it.
+    for (uint8_t ch = 1; ch <= 13 && !ok; ch++) {
+      if (ch == rtcChannel) continue;
+      startEspNow(ch);
+      ok = sendBuffer(buf, len);
+      if (ok) {
+        Serial.printf("CrowPanel found on channel %u (was %u)\n", ch, rtcChannel);
+        rtcChannel = ch;
+      }
+    }
+    if (!ok) startEspNow(rtcChannel);
   }
   if (ok) {
     unsigned long t0 = millis();
@@ -487,11 +495,10 @@ void drawStatus(bool blinkOn) {
     display.printf("%.2fV", rd.battV);
   }
 
-  display.setTextSize(1); display.setCursor(0, 44); display.print("WiFi");
-  const char *wifi = rtcLinkOk ? WIFI_SSID : "None";
-  if (strlen(wifi) <= 15) display.setCursor(34, 44);   // fits beside the label
-  else                    display.setCursor(0, 56);    // long names get their own line
-  display.print(wifi);
+  display.setTextSize(1); display.setCursor(0, 44); display.print("Link");
+  display.setCursor(34, 44);
+  if (rtcLinkOk) display.printf("OK ch %u", rtcChannel);  // the CrowPanel ACKed the last report
+  else           display.print("None");
 
   display.display();
 }
