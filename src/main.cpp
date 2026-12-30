@@ -39,15 +39,18 @@ const int BOOT_PIN  = 0;   // BOOT button, RTC pin (ext1 wake)
 const float FULL_DEPTH_CM  = 134.0f;  // 53 in, bottom to full-water line
 const float DEFAULT_GAP_CM = 27.5f;
 
-// The JSN-SR04T can't see closer than this. Closer readings mean the water is
-// above the full line (overflow), so they count as 100%.
-const float BLIND_ZONE_CM = 20.0f;
+// The JSN-SR04T can't see closer than this. Set to 23.5 cm (safely below the
+// 27.5 cm full-water gap) to reject 20-23 cm cold-weather transducer ringdown.
+const float BLIND_ZONE_CM = 23.5f;
 
 const float MM_PER_TIP      = 0.3f;     // MISOL spec; calibrate with a measured pour
 const float SOUND_CM_PER_US = 0.0343f;  // speed of sound at ~20 C; calibrate at install
 
 // ---- Timing -----------------------------------------------------------------
-const uint16_t DEFAULT_INTERVAL_MIN = 15;
+const uint16_t DEFAULT_INTERVAL_MIN = 20;
+const int      PING_COUNT           = 9;    // pings per read (after 1 warm-up ping)
+const uint32_t PING_SPACING_MS      = 200;  // let concrete-box reverberation decay
+const float    CLUSTER_GAP_CM       = 5.0f; // max gap between pings in one cluster
 const uint32_t REPLY_WAIT_MS        = 300;  // CrowPanel replies right after its ACK
 const uint32_t DISPLAY_ON_MS       = 60000;
 const uint32_t DISPLAY_READ_MS     = 5000;
@@ -92,7 +95,10 @@ int64_t intervalUs()     { return (int64_t)rtcIntervalMin * 60 * 1000000LL; }
 enum LevelState { LEVEL_OK, LEVEL_FULL, LEVEL_ERROR };
 
 struct Readings {
-  float distCm = -1.0f;     // median echo distance, -1 when none
+  float distCm = -1.0f;     // selected echo distance, -1 when none
+  float distMinCm = -1.0f;  // shortest valid ping in this wake
+  float distMaxCm = -1.0f;  // farthest valid ping in this wake
+  int pingsGood = 0;        // count of valid pings (0..PING_COUNT)
   LevelState level = LEVEL_ERROR;
   int levelPct = -1;        // 0-100, -1 on error
   float battV = 0.0f;       // smoothed
@@ -230,18 +236,28 @@ int levelPercentFromDistance(float cm) {
   return constrain(pct, 0, 100);
 }
 
-// 5 pings, 60 ms apart. Median of the good ones, with the blind-zone and
-// no-echo rules applied.
+// 1 warm-up ping (discarded) + PING_COUNT pings spaced PING_SPACING_MS apart
+// so acoustic reverberation inside the concrete box decays between pings.
+// Prefers the farthest consistent cluster (>= 2 pings within CLUSTER_GAP_CM)
+// so closer wall/collar echoes don't mask a deeper water surface.
 void readLevel() {
-  float good[5];
+  float dummy;
+  pingOnce(dummy);  // warm-up ping, discarded
+  delay(PING_SPACING_MS);
+
+  float good[PING_COUNT];
   int nGood = 0, nClose = 0;
-  for (int i = 0; i < 5; i++) {
+  for (int i = 0; i < PING_COUNT; i++) {
     float cm;
     Ping p = pingOnce(cm);
     if (p == PING_OK) good[nGood++] = cm;
     else if (p == PING_TOO_CLOSE) nClose++;
-    delay(60);
+    if (i + 1 < PING_COUNT) delay(PING_SPACING_MS);
   }
+
+  rd.distMinCm = -1.0f;
+  rd.distMaxCm = -1.0f;
+  rd.pingsGood = nGood;
 
   if (nGood > 0 && nGood >= nClose) {
     for (int i = 1; i < nGood; i++) {
@@ -250,7 +266,24 @@ void readLevel() {
       while (j >= 0 && good[j] > k) { good[j + 1] = good[j]; j--; }
       good[j + 1] = k;
     }
-    rd.distCm = good[nGood / 2];
+    rd.distMinCm = good[0];
+    rd.distMaxCm = good[nGood - 1];
+
+    // Pick the median of the farthest cluster with >= 2 pings; fallback to overall median.
+    float selected = good[nGood / 2];
+    int end = nGood - 1;
+    while (end >= 0) {
+      int start = end;
+      while (start > 0 && (good[start] - good[start - 1]) <= CLUSTER_GAP_CM) start--;
+      int len = end - start + 1;
+      if (len >= 2) {
+        selected = good[start + len / 2];
+        break;
+      }
+      end = start - 1;
+    }
+
+    rd.distCm = selected;
     rd.level = LEVEL_OK;
     rd.levelPct = levelPercentFromDistance(rd.distCm);
     rtcLastGoodCm = rd.distCm;
@@ -260,13 +293,14 @@ void readLevel() {
 
   rd.distCm = -1.0f;
   bool wasNearFull = rtcLevelFull || (rtcLastGoodCm > 0.0f && rtcLastGoodCm <= nearFullCm());
-  if (nClose > 0 || wasNearFull) {
-    // Water is in the blind zone: too close to measure, so the tank is full.
+  bool bootNearFull = (rtcLastGoodCm < 0.0f && nClose >= 3);
+  if ((nClose > 0 && (wasNearFull || bootNearFull)) || (nClose == 0 && wasNearFull)) {
+    // Water is in the blind zone and history confirms it was near full.
     rd.level = LEVEL_FULL;
     rd.levelPct = 100;
     rtcLevelFull = true;
   } else {
-    // No echo and the water wasn't near the top: sensor or wiring fault.
+    // No echo or sudden close glitch when tank wasn't near full: sensor/condensation fault.
     rd.level = LEVEL_ERROR;
     rd.levelPct = -1;
   }
@@ -275,9 +309,10 @@ void readLevel() {
 void takeReadings(float battAlpha) {
   readPower(battAlpha);
   readLevel();
-  Serial.printf("Level: %s %d%% (%.1f cm) | Batt: %.3f V (%d%%) | Solar: %.2f V%s | Rain pending: %lu tips\n",
+  Serial.printf("Level: %s %d%% (%.1f cm, pings %d/%d [%.1f..%.1f]) | Batt: %.3f V (%d%%) | Solar: %.2f V%s | Rain pending: %lu tips\n",
                 rd.level == LEVEL_OK ? "ok" : rd.level == LEVEL_FULL ? "full" : "error",
-                rd.levelPct, rd.distCm, rd.battV, batteryPercent(rd.battV), rd.solarV,
+                rd.levelPct, rd.distCm, rd.pingsGood, PING_COUNT, rd.distMinCm, rd.distMaxCm,
+                rd.battV, batteryPercent(rd.battV), rd.solarV,
                 rd.charging ? " charging" : "", (unsigned long)rtcTipsPending);
 }
 
@@ -395,10 +430,15 @@ void otaProgress(int pct) {
 void sendReport() {
   uint32_t tips = rtcTipsPending;
 
-  StaticJsonDocument<256> doc;  // ESP-NOW payloads max out at 250 bytes
+  StaticJsonDocument<384> doc;  // ESP-NOW payloads max out at 250 bytes
   doc["seq"] = rtcSeq;
   // serialized() keeps floats at fixed decimals (0.28, not 0.280000001).
   doc["distance"] = rd.distCm < 0 ? serialized(String("-1")) : serialized(String(rd.distCm, 1));
+  if (rd.pingsGood > 0) {
+    doc["d_min"] = serialized(String(rd.distMinCm, 1));
+    doc["d_max"] = serialized(String(rd.distMaxCm, 1));
+  }
+  doc["n_good"] = rd.pingsGood;
   doc["level_pct"] = rd.levelPct;
   doc["level"] = rd.level == LEVEL_OK ? "ok" : rd.level == LEVEL_FULL ? "full" : "error";
   doc["battery"] = batteryPercent(rd.battV);
