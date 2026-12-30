@@ -1,0 +1,3 @@
+Replacement Sensor:
+Recommended: MaxBotix MB7389 (HRXL-MaxSonar-WRMT, not MB7386) — industrial IP67 potted housing (built for damp cisterns), ~11° narrow beam, Largest-Target tank filtering, built-in temperature compensation, and plug-and-play onto your existing 4 junction-board wires (5V, GND, D5 → RX, 1C → existing 1k/2k divider → D18).
+Budget (~$20–$25): DFRobot A02YYUW (SEN0311) — IP67 sealed, 3 cm blind zone, also uses your existing 4 junction-board wires (UART), though still a wider ~60° beam.
