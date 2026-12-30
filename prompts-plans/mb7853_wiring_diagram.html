@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .wire { transition: opacity 0.2s ease, stroke-width 0.15s ease; }
+    .wire-dim { opacity: 0.16; }
+    .wire-hi { opacity: 1; }
+    .wire-removed { stroke-dasharray: 5 4; opacity: 0.72; }
+    .tab-btn { transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease; }
+    .tab-active {
+      background-color: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+    }
+    .tab-idle {
+      background-color: transparent;
+      color: var(--muted-foreground);
+      border-color: var(--card-border);
+    }
+    .tab-idle:hover { color: var(--foreground); }
+  </style>
+</head>
+<body class="bg-transparent text-[var(--foreground)] antialiased p-0 m-0">
+  <div class="py-1.5 space-y-2 min-w-0">
+    <!-- Single compact control row -->
+    <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--card-border)] text-xs">
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <button id="btn-swap" onclick="setMode('swap')" class="tab-btn tab-active px-2.5 py-1 rounded border font-medium cursor-pointer">
+          MB7853 Swap (Changes)
+        </button>
+        <button id="btn-full" onclick="setMode('full')" class="tab-btn tab-idle px-2.5 py-1 rounded border font-medium cursor-pointer">
+          Full Active Wiring
+        </button>
+        <button id="btn-gate" onclick="setMode('gate')" class="tab-btn tab-idle px-2.5 py-1 rounded border font-medium cursor-pointer">
+          + Optional Sleep Switch
+        </button>
+      </div>
+      <div id="status-note" class="text-[var(--muted-foreground)] font-medium">
+        4 wires connected · Powered from 3.3V (17D), NOT 5V
+      </div>
+    </div>
+
+    <!-- Scrollable SVG container so narrow viewports keep readable >=12px text -->
+    <div class="w-full overflow-x-auto">
+      <svg id="diagram" viewBox="0 0 940 382" class="w-full min-w-[780px] h-auto block select-none" role="img" aria-label="MaxBotix MB7853 wiring diagram to ESP32 and EPLZON 17x10 junction board">
+        <defs>
+          <marker id="dot-red" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="6" markerHeight="6"><circle cx="4" cy="4" r="3.2" fill="#ef4444"/></marker>
+          <marker id="dot-blue" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="6" markerHeight="6"><circle cx="4" cy="4" r="3.2" fill="#3b82f6"/></marker>
+          <marker id="dot-green" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="6" markerHeight="6"><circle cx="4" cy="4" r="3.2" fill="#22c55e"/></marker>
+          <marker id="dot-orange" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="6" markerHeight="6"><circle cx="4" cy="4" r="3.2" fill="#f97316"/></marker>
+          <marker id="dot-slate" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="6" markerHeight="6"><circle cx="4" cy="4" r="3.2" fill="#64748b"/></marker>
+          <marker id="dot-purple" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="6" markerHeight="6"><circle cx="4" cy="4" r="3.2" fill="#a855f7"/></marker>
+        </defs>
+
+        <!-- ==================== LEFT: ESP32 SCREW-TERMINAL ADAPTER ==================== -->
+        <g id="esp32-block">
+          <rect x="14" y="16" width="186" height="338" rx="10" fill="var(--card)" stroke="var(--card-border)" stroke-width="1.5"/>
+          <rect x="52" y="26" width="110" height="32" rx="5" fill="var(--content)" stroke="var(--card-border)" stroke-width="1"/>
+          <text x="107" y="46" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">ESP32 Adapter</text>
+
+          <!-- Left terminals (summary) -->
+          <g font-size="12" fill="var(--muted-foreground)">
+            <circle cx="28" cy="86" r="4" fill="var(--muted-foreground)" opacity="0.5"/>
+            <text x="38" y="90">D34 (L4)</text>
+            <circle cx="28" cy="114" r="4" fill="var(--muted-foreground)" opacity="0.5"/>
+            <text x="38" y="118">D35 (L5)</text>
+            <circle cx="28" cy="142" r="4" fill="var(--muted-foreground)" opacity="0.5"/>
+            <text x="38" y="146">D27 (L10)</text>
+            <circle cx="28" cy="274" r="4" fill="var(--muted-foreground)" opacity="0.5"/>
+            <text x="38" y="278">GND (L14)</text>
+            <circle cx="28" cy="304" r="4" fill="#ef4444" opacity="0.65"/>
+            <text x="38" y="308">VIN (L15)</text>
+          </g>
+
+          <!-- Right terminals (key active pins) -->
+          <g font-size="12">
+            <!-- D22 / D21 OLED -->
+            <circle cx="186" cy="82" r="4.5" fill="var(--muted-foreground)" opacity="0.6"/>
+            <text x="176" y="86" text-anchor="end" fill="var(--muted-foreground)">D22 (R2)</text>
+            <circle cx="186" cy="108" r="4.5" fill="var(--muted-foreground)" opacity="0.6"/>
+            <text x="176" y="112" text-anchor="end" fill="var(--muted-foreground)">D21 (R5)</text>
+
+            <!-- D19 optional gate -->
+            <circle id="pin-d19-dot" cx="186" cy="140" r="4.5" fill="#a855f7" opacity="0.5"/>
+            <text id="pin-d19-txt" x="176" y="144" text-anchor="end" fill="var(--muted-foreground)">D19 (R6)</text>
+
+            <!-- D18 MB7853 TX -->
+            <rect x="115" y="160" width="79" height="24" rx="4" fill="#3b82f6" opacity="0.16"/>
+            <circle cx="186" cy="172" r="5" fill="#3b82f6"/>
+            <text x="176" y="176" text-anchor="end" font-weight="700" fill="var(--foreground)">D18 (R7)</text>
+
+            <!-- D5 MB7853 F/T -->
+            <rect x="115" y="194" width="79" height="24" rx="4" fill="#22c55e" opacity="0.16"/>
+            <circle cx="186" cy="206" r="5" fill="#22c55e"/>
+            <text x="176" y="210" text-anchor="end" font-weight="700" fill="var(--foreground)">D5 (R8)</text>
+
+            <!-- GND R14 -->
+            <circle cx="186" cy="274" r="5" fill="#64748b"/>
+            <text x="176" y="278" text-anchor="end" font-weight="600" fill="var(--foreground)">GND (R14)</text>
+
+            <!-- 3V3 R15 -->
+            <rect x="115" y="292" width="79" height="24" rx="4" fill="#f97316" opacity="0.16"/>
+            <circle cx="186" cy="304" r="5" fill="#f97316"/>
+            <text x="176" y="308" text-anchor="end" font-weight="700" fill="var(--foreground)">3V3 (R15)</text>
+          </g>
+
+          <!-- Compact peripheral badge inside ESP32 bottom -->
+          <text x="107" y="340" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">OLED · Rain · Batt · Solar</text>
+        </g>
+
+        <!-- ==================== CENTER: EPLZON 17x10 JUNCTION BOARD ==================== -->
+        <g id="junction-board">
+          <rect x="272" y="16" width="320" height="338" rx="10" fill="var(--card)" stroke="var(--card-border)" stroke-width="1.5"/>
+          <text x="432" y="38" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">EPLZON 17×10 Junction Board</text>
+          <text x="432" y="54" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Existing soldered strips (A–E bottom, F–J top)</text>
+
+          <!-- Strip 1: Unused Echo Divider (Cols 1 & 5, A-E) -->
+          <g id="strip-echo">
+            <rect x="288" y="68" width="288" height="58" rx="7" fill="var(--content)" stroke="var(--card-border)" stroke-width="1" stroke-dasharray="4 3"/>
+            <text x="298" y="86" font-size="12" font-weight="700" fill="var(--muted-foreground)">Echo Divider — LEAVE UNCONNECTED</text>
+            <text x="298" y="103" font-size="12" fill="var(--muted-foreground)">1C (old Echo) · R1/R2a/R2b · 5D (unhook D18)</text>
+            <text x="298" y="119" font-size="12" fill="var(--muted-foreground)">Bypassed — MB7853 TX is 3.3V direct to D18</text>
+          </g>
+
+          <!-- Strip 2: 5V Rail (15F-15J) -->
+          <g id="strip-5v">
+            <rect x="288" y="138" width="288" height="54" rx="7" fill="var(--content)" stroke="#ef4444" stroke-opacity="0.45" stroke-width="1.2"/>
+            <text x="298" y="156" font-size="12" font-weight="700" fill="#ef4444">5V Strip (Col 15, F–J) — DO NOT USE</text>
+            <text x="298" y="173" font-size="12" fill="var(--muted-foreground)">15F: U3V16F5 VOUT (5.01V) · 15G: ESP32 VIN</text>
+            <text x="298" y="187" font-size="12" font-weight="600" fill="#ef4444">15H: REMOVE JSN-SR04T VCC (leave empty)</text>
+          </g>
+
+          <!-- Strip 3: GND Rail (9A-9J, bridged 9E-9F) -->
+          <g id="strip-gnd">
+            <rect x="288" y="204" width="288" height="62" rx="7" fill="var(--content)" stroke="#64748b" stroke-width="1.5"/>
+            <text x="298" y="222" font-size="12" font-weight="700" fill="var(--foreground)">GND Strip (Col 9, A–J bridged 9E–9F)</text>
+            <text x="298" y="239" font-size="12" fill="var(--muted-foreground)">9G: ESP32 GND · 9H: U3V16F5 · 9A: Rain A</text>
+            <circle cx="562" cy="252" r="5" fill="#64748b"/>
+            <text x="551" y="256" text-anchor="end" font-size="12" font-weight="700" fill="var(--foreground)">9D: MB7853 GND (reused)</text>
+          </g>
+
+          <!-- Strip 4: 3V3 Rail (17A-17E) -->
+          <g id="strip-3v3">
+            <rect x="288" y="278" width="288" height="64" rx="7" fill="var(--content)" stroke="#f97316" stroke-width="1.6"/>
+            <text x="298" y="296" font-size="12" font-weight="700" fill="#f97316">3V3 Strip (Col 17, A–E) — SAFE 3.3V</text>
+            <text x="298" y="313" font-size="12" fill="var(--muted-foreground)">17A: R3 · 17B: OLED · 17C: ESP32 3V3</text>
+            <circle cx="562" cy="328" r="5" fill="#f97316"/>
+            <text x="551" y="332" text-anchor="end" font-size="12" font-weight="700" fill="var(--foreground)">17D: MB7853 V+ (open hole)</text>
+          </g>
+        </g>
+
+        <!-- ==================== RIGHT: MAXBOTIX MB7853 TANKSENSOR ==================== -->
+        <g id="mb7853-block" transform="translate(20, 0)">
+          <rect x="666" y="16" width="240" height="338" rx="10" fill="var(--card)" stroke="var(--primary)" stroke-width="1.8"/>
+          <text x="786" y="40" text-anchor="middle" font-size="14" font-weight="700" fill="var(--foreground)">MaxBotix MB7853</text>
+          <text x="786" y="57" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">XL-TankSensor-WR (2.5–5.0V)</text>
+
+          <!-- Pin 1..3 Unused -->
+          <g font-size="12" fill="var(--muted-foreground)">
+            <circle cx="680" cy="84" r="4" fill="none" stroke="var(--muted-foreground)" stroke-width="1.5"/>
+            <text x="692" y="88">Pin 1 · RX (White) — NC</text>
+
+            <circle cx="680" cy="110" r="4" fill="none" stroke="var(--muted-foreground)" stroke-width="1.5"/>
+            <text x="692" y="114">Pin 2 · AE (Orange) — NC</text>
+
+            <circle cx="680" cy="136" r="4" fill="none" stroke="var(--muted-foreground)" stroke-width="1.5"/>
+            <text x="692" y="140">Pin 3 · AV (Brown) — NC</text>
+          </g>
+
+          <!-- Divider line -->
+          <line x1="680" y1="154" x2="892" y2="154" stroke="var(--card-border)" stroke-width="1"/>
+
+          <!-- Pin 4: F/T (Green) -->
+          <g font-size="12">
+            <rect x="674" y="162" width="224" height="32" rx="5" fill="#22c55e" opacity="0.14"/>
+            <circle cx="680" cy="178" r="5.5" fill="#22c55e"/>
+            <text x="692" y="176" font-weight="700" fill="var(--foreground)">Pin 4 · F/T (Green)</text>
+            <text x="692" y="190" fill="var(--muted-foreground)">Trigger / Stop (LOW = idle)</text>
+          </g>
+
+          <!-- Pin 5: TX (Blue) -->
+          <g font-size="12">
+            <rect x="674" y="202" width="224" height="32" rx="5" fill="#3b82f6" opacity="0.14"/>
+            <circle cx="680" cy="218" r="5.5" fill="#3b82f6"/>
+            <text x="692" y="216" font-weight="700" fill="var(--foreground)">Pin 5 · TX (Blue)</text>
+            <text x="692" y="230" fill="var(--muted-foreground)">9600-8N1 Serial (3.3V logic)</text>
+          </g>
+
+          <!-- Pin 6: V+ (Red) -->
+          <g font-size="12">
+            <rect x="674" y="242" width="224" height="32" rx="5" fill="#f97316" opacity="0.15"/>
+            <circle cx="680" cy="258" r="5.5" fill="#f97316"/>
+            <text x="692" y="256" font-weight="700" fill="var(--foreground)">Pin 6 · V+ (Red)</text>
+            <text x="692" y="270" fill="var(--muted-foreground)">Power in: 3.3V from 17D</text>
+          </g>
+
+          <!-- Pin 7: GND (Black) -->
+          <g font-size="12">
+            <rect x="674" y="282" width="224" height="32" rx="5" fill="#64748b" opacity="0.15"/>
+            <circle cx="680" cy="298" r="5.5" fill="#64748b"/>
+            <text x="692" y="296" font-weight="700" fill="var(--foreground)">Pin 7 · GND (Black)</text>
+            <text x="692" y="310" fill="var(--muted-foreground)">Return + cable shield drain</text>
+          </g>
+
+          <!-- Note at bottom of sensor card -->
+          <text x="786" y="336" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Colors match MB7954 cable</text>
+          <text x="786" y="349" text-anchor="middle" font-size="12" font-weight="600" fill="#ef4444">Standard model (NOT 4–20mA)</text>
+        </g>
+
+        <!-- ==================== WIRING PATHS ==================== -->
+
+        <!-- 1. UNCHANGED EXISTING WIRES (dimmed in Swap mode, bright in Full mode) -->
+        <g id="wires-existing" class="wire wire-dim">
+          <!-- ESP32 3V3 (R15) -> 17C on 3V3 Strip -->
+          <path d="M 191 304 L 242 304 L 242 312 L 288 312" fill="none" stroke="#f97316" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <!-- ESP32 GND (R14) -> 9G on GND Strip -->
+          <path d="M 191 274 L 230 274 L 230 238 L 288 238" fill="none" stroke="#64748b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <!-- ESP32 VIN (L15) -> 15G on 5V Strip -->
+          <path d="M 288 166 L 260 166 L 260 376 L 6 376 L 6 304 L 24 304" fill="none" stroke="#ef4444" stroke-width="1.8" stroke-dasharray="3 2" opacity="0.7"/>
+        </g>
+
+        <!-- 2. REMOVED JSN-SR04T WIRES (shown dashed red in Swap mode) -->
+        <g id="wires-removed" class="wire wire-removed">
+          <!-- Old 5D -> D18 -->
+          <path d="M 288 103 L 216 103 L 216 172 L 191 172" fill="none" stroke="#ef4444" stroke-width="2"/>
+          <!-- X mark on removed 5D->D18 -->
+          <g stroke="#ef4444" stroke-width="2.2">
+            <line x1="210" y1="126" x2="222" y2="138"/>
+            <line x1="222" y1="126" x2="210" y2="138"/>
+          </g>
+          <text x="234" y="98" font-size="12" font-weight="700" fill="#ef4444">Remove</text>
+        </g>
+
+        <!-- 3. NEW MB7853 WIRES (Always highlighted) -->
+        <g id="wires-new" class="wire wire-hi">
+          <!-- Pin 4 F/T (Green): MB7853 (700,178) -> ESP32 D5 (186,206) routed cleanly above junction board -->
+          <path d="M 694 178 L 642 178 L 642 8 L 236 8 L 236 206 L 191 206"
+                fill="none" stroke="#22c55e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          <rect x="378" y="0" width="108" height="16" rx="4" fill="var(--background)"/>
+          <text x="432" y="12" text-anchor="middle" font-size="12" font-weight="700" fill="#22c55e">D5 → Pin 4 F/T</text>
+
+          <!-- Pin 5 TX (Blue): MB7853 (700,218) -> ESP32 D18 (186,172) routed along bottom below junction board -->
+          <path d="M 694 218 L 610 218 L 610 362 L 222 362 L 222 172 L 191 172"
+                fill="none" stroke="#3b82f6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          <rect x="358" y="353" width="148" height="16" rx="4" fill="var(--background)"/>
+          <text x="432" y="365" text-anchor="middle" font-size="12" font-weight="700" fill="#3b82f6">Pin 5 TX → D18 (Direct)</text>
+
+          <!-- Pin 6 V+ (Orange/Red): 17D (567,328) -> MB7853 Pin 6 (694,258) -->
+          <path id="wire-vplus-direct" d="M 567 328 L 654 328 L 654 258 L 694 258"
+                fill="none" stroke="#f97316" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+
+          <!-- Pin 7 GND (Black/Slate): 9D (567,252) -> MB7853 Pin 7 (694,298) -->
+          <path d="M 567 252 L 600 252 L 600 298 L 694 298"
+                fill="none" stroke="#64748b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+
+        <!-- 4. OPTIONAL POWER-GATE OVERLAY (hidden unless 'gate' mode) -->
+        <g id="layer-gate" style="display: none;">
+          <!-- P-MOSFET inline box on V+ wire (centered on x=654, clear of GND at x=600) -->
+          <rect x="624" y="236" width="58" height="44" rx="6" fill="var(--card)" stroke="#a855f7" stroke-width="2"/>
+          <text x="653" y="254" text-anchor="middle" font-size="12" font-weight="700" fill="#a855f7">P-FET</text>
+          <text x="653" y="270" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">AO3401</text>
+
+          <!-- Gate wire from ESP32 D19 (186,140) to P-FET -->
+          <path d="M 191 140 L 252 140 L 252 24 L 653 24 L 653 236"
+                fill="none" stroke="#a855f7" stroke-width="2.6" stroke-dasharray="6 3" stroke-linecap="round" stroke-linejoin="round"/>
+          <rect x="506" y="15" width="126" height="17" rx="4" fill="var(--background)"/>
+          <text x="569" y="28" text-anchor="middle" font-size="12" font-weight="700" fill="#a855f7">D19 → Gate (10k PU)</text>
+
+          <!-- 100uF cap callout across V+ (y=328) and GND (y=298) -->
+          <rect x="614" y="310" width="76" height="34" rx="5" fill="var(--card)" stroke="#f97316" stroke-width="1.4"/>
+          <text x="652" y="325" text-anchor="middle" font-size="12" font-weight="700" fill="#f97316">100 µF</text>
+          <text x="652" y="338" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">V+ to GND</text>
+        </g>
+      </svg>
+    </div>
+  </div>
+
+  <script>
+    function setMode(mode) {
+      const btnSwap = document.getElementById('btn-swap');
+      const btnFull = document.getElementById('btn-full');
+      const btnGate = document.getElementById('btn-gate');
+      const existing = document.getElementById('wires-existing');
+      const removed = document.getElementById('wires-removed');
+      const gate = document.getElementById('layer-gate');
+      const note = document.getElementById('status-note');
+      const d19Dot = document.getElementById('pin-d19-dot');
+      const d19Txt = document.getElementById('pin-d19-txt');
+
+      [btnSwap, btnFull, btnGate].forEach(b => {
+        b.classList.remove('tab-active');
+        b.classList.add('tab-idle');
+      });
+
+      if (mode === 'swap') {
+        btnSwap.classList.replace('tab-idle', 'tab-active');
+        existing.setAttribute('class', 'wire wire-dim');
+        removed.style.display = 'inline';
+        gate.style.display = 'none';
+        d19Dot.setAttribute('opacity', '0.4');
+        d19Txt.setAttribute('fill', 'var(--muted-foreground)');
+        note.textContent = '4 wires connected · Powered from 3.3V (17D), NOT 5V';
+      } else if (mode === 'full') {
+        btnFull.classList.replace('tab-idle', 'tab-active');
+        existing.setAttribute('class', 'wire wire-hi');
+        removed.style.display = 'none';
+        gate.style.display = 'none';
+        d19Dot.setAttribute('opacity', '0.4');
+        d19Txt.setAttribute('fill', 'var(--muted-foreground)');
+        note.textContent = 'All active power & signal rails shown (OLED/Rain/Batt/Solar unchanged)';
+      } else {
+        btnGate.classList.replace('tab-idle', 'tab-active');
+        existing.setAttribute('class', 'wire wire-dim');
+        removed.style.display = 'none';
+        gate.style.display = 'inline';
+        d19Dot.setAttribute('opacity', '1');
+        d19Txt.setAttribute('fill', '#a855f7');
+        note.textContent = 'Optional: D19 LOW turns sensor ON; HIGH cuts ~12 mA to 0 µA in sleep';
+      }
+    }
+  </script>
+</body>
+</html>
